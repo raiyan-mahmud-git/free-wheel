@@ -1,5 +1,5 @@
 import { PI, TAU, clamp, mulberry32 } from '../core/math.js';
-import { ROAD_HALF, TRAIL_HALF, getRoadCoords, findNearestRoad } from './roads.js';
+import { ROAD_HALF, TRAIL_HALF, getRoadCoords, getRoadNormal, getRoadPropYaw, findNearestRoad } from './roads.js';
 import { SEA_LEVEL, getBiomeWeights, sampleWorld, sampleHeight, sampleNormal } from './terrain.js';
 import { LANDMARKS } from './landmarks.js';
 
@@ -201,20 +201,16 @@ export function buildChunk(gl, cx, cz) {
       const pz = oz + lz + stepP * 0.5;
       const s = sampleWorld(px, pz);
       if (s.dRoad > 2.5 && s.dRoad < 6.4) {
-        // Estimate road normal vector
-        const eps = 1.2;
-        const gx = getRoadCoords(px + eps, pz).dRoad - getRoadCoords(px - eps, pz).dRoad;
-        const gz = getRoadCoords(px, pz + eps).dRoad - getRoadCoords(px, pz - eps).dRoad;
-        const len = Math.hypot(gx, gz) || 1;
-        const nx = gx / len, nz = gz / len;
-        const rx = px + nx * (4.9 - s.dRoad);
-        const rz = pz + nz * (4.9 - s.dRoad);
+        // Use signed road coordinate gradient for accurate outward normal & yaw
+        const n = getRoadNormal(px, pz);
+        const rx = px + n.x * (4.9 - s.dRoad);
+        const rz = pz + n.z * (4.9 - s.dRoad);
         const rs = sampleWorld(rx, rz);
-        const yaw = Math.atan2(nx, nz);
+        const yaw = getRoadPropYaw(rx, rz);
         if (rs.rawH < SEA_LEVEL + 0.5) {
-          props.rail.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw: yaw + PI * 0.5, sway:0, tint:[1,1,1] });
+          props.rail.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw, sway:0, tint:[1,1,1] });
         } else if (rng() < 0.24) {
-          props.post.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw, sway:0, tint:[1,1,1] });
+          props.post.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw: Math.atan2(n.x, -n.z), sway:0, tint:[1,1,1] });
         }
       }
     }
@@ -239,10 +235,7 @@ export function buildChunk(gl, cx, cz) {
   const tryAddGate = (gx, gz) => {
     if (gx < ox || gx >= ox + CHUNK_SIZE || gz < oz || gz >= oz + CHUNK_SIZE) return;
     const road = findNearestRoad(gx, gz);
-    const eps = 2.0;
-    const dx = getRoadCoords(road.x + eps, road.z).dRoad - getRoadCoords(road.x - eps, road.z).dRoad;
-    const dz = getRoadCoords(road.x, road.z + eps).dRoad - getRoadCoords(road.x, road.z - eps).dRoad;
-    const yaw = Math.atan2(dx, dz) + PI * 0.5;
+    const yaw = getRoadPropYaw(road.x, road.z);
     const y = sampleHeight(road.x, road.z);
     props.gate.push({ x:road.x, y, z:road.z, s:1.05, yaw, sway:0, tint:[1,1,1] });
     gates.push({ x:road.x, y, z:road.z, yaw, passed:false, id:`${cx},${cz},${Math.round(road.x)}` });

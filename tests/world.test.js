@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mulberry32 } from '../src/core/math.js';
-import { getRoadCoords, findNearestRoad } from '../src/world/roads.js';
+import { getRoadCoords, getRoadNormal, getRoadPropYaw, findNearestRoad } from '../src/world/roads.js';
 import { SURF, getBiomeWeights, getBiomeName, sampleWorld, sampleHeight } from '../src/world/terrain.js';
 
 test('same input produces deterministic height, biome, and road coordinates', () => {
@@ -67,4 +67,46 @@ test('findNearestRoad returns a point with dRoad < 2.5 for 200 random starts', (
     0,
     `findNearestRoad failed for ${failures.length}/200 starts. First few: ${JSON.stringify(failures.slice(0, 5))}`
   );
+});
+
+test('gate and rail yaw align within 3 degrees of road normal and tangent on 50 road points', () => {
+  const rng = mulberry32(0xBEEFCAFE);
+  let checked = 0;
+  let maxGateErr = 0;
+  let maxRailErr = 0;
+  for (let i = 0; i < 200 && checked < 50; i++) {
+    const sx = (rng() * 2 - 1) * 1500;
+    const sz = (rng() * 2 - 1) * 1500;
+    const p = findNearestRoad(sx, sz);
+    const rc = getRoadCoords(p.x, p.z);
+    // Skip exact 4-way intersections where two perpendicular roads cross
+    if (Math.abs(Math.abs(rc.gx) - Math.abs(rc.gz)) < 4) continue;
+    checked++;
+
+    // Reference tangent from small finite step along the road level set
+    const n = getRoadNormal(p.x, p.z);
+    const yaw = getRoadPropYaw(p.x, p.z);
+
+    // Instance shader rotation: (x*cos - z*sin, x*sin + z*cos)
+    // Gate spans local X -> world (cos(yaw), sin(yaw)) must match road normal n
+    const gx = Math.cos(yaw), gz = Math.sin(yaw);
+    // Rail spans local Z -> world (-sin(yaw), cos(yaw)) must be perpendicular to n
+    const rx = -Math.sin(yaw), rz = Math.cos(yaw);
+
+    // Independent tangent check: road coordinate along a 0.25m step in rail direction should barely change
+    const step = 0.25;
+    const c0 = getRoadCoords(p.x, p.z);
+    const c1 = getRoadCoords(p.x + rx * step, p.z + rz * step);
+    const c2 = getRoadCoords(p.x + gx * step, p.z + gz * step);
+    const dAlongTangent = Math.abs(c0.isNS ? (c1.wx - c0.wx) : (c1.wz - c0.wz));
+    const dAlongNormal = Math.abs(c0.isNS ? (c2.wx - c0.wx) : (c2.wz - c0.wz));
+    const railErrDeg = Math.atan2(dAlongTangent, dAlongNormal) * (180 / Math.PI);
+    const gateErrDeg = Math.acos(Math.min(1, Math.abs(gx * n.x + gz * n.z))) * (180 / Math.PI);
+
+    maxGateErr = Math.max(maxGateErr, gateErrDeg);
+    maxRailErr = Math.max(maxRailErr, railErrDeg);
+    assert.ok(gateErrDeg < 3.0, `Gate misaligned by ${gateErrDeg.toFixed(2)} deg at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`);
+    assert.ok(railErrDeg < 3.0, `Rail misaligned by ${railErrDeg.toFixed(2)} deg at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`);
+  }
+  assert.equal(checked, 50);
 });
