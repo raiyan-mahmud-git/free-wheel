@@ -147,11 +147,12 @@ export function stepPhysics(dt, { isDragging, isPointerLocked, showToast }) {
           }
         }
       }
-      // Trail Gates discovery
+      // Trail Gates discovery (persisted across chunk unloads via state.passedGates)
       for (const g of ch.gates) {
-        if (!g.passed && Math.hypot(state.x - g.x, state.z - g.z) < 5.2) {
+        if (!state.passedGates.has(g.id) && Math.hypot(state.x - g.x, state.z - g.z) < 5.2) {
           g.passed = true;
-          state.gatesPassed++;
+          state.passedGates.add(g.id);
+          state.gatesPassed = state.passedGates.size;
           state.stamina = Math.min(1, state.stamina + 0.45);
           state.speed = Math.min(30, state.speed + 2.4);
           audio.chime();

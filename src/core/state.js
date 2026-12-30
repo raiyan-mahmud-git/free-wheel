@@ -44,6 +44,7 @@ export const state = {
   distance: 0,
   topSpeed: 0,
   gatesPassed: 0,
+  passedGates: new Set(),
   lightOn: false,
   timeOfDay: 0.34,
   autoCycleTime: false,
