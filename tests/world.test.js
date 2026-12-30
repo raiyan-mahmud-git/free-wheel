@@ -4,6 +4,7 @@ import { mulberry32 } from '../src/core/math.js';
 import { getRoadCoords, getRoadNormal, getRoadPropYaw, getRoadHeadingYaw, findNearestRoad } from '../src/world/roads.js';
 import { SURF, getBiomeWeights, getBiomeName, sampleWorld, sampleHeight } from '../src/world/terrain.js';
 import { RAMP_SPEC, evaluateRamp } from '../src/game/ramp.js';
+import { LANDMARKS } from '../src/world/landmarks.js';
 
 test('same input produces deterministic height, biome, and road coordinates', () => {
   const pts = [
@@ -157,4 +158,13 @@ test('ramp: front launch only at lip, back is solid obstacle, side does not laun
   const lip90 = evaluateRamp(r90, 1.1, 0, 0.7, 0, 1.1, 1, 0, 12, true);
   assert.equal(lip90.hit, true);
   assert.equal(lip90.launch, true);
+});
+
+test('Lagoon Causeway landmark sits on a timber bridge deck above water', () => {
+  const bridge = LANDMARKS.find(lm => lm.id === 'bridge');
+  assert.ok(bridge, 'bridge landmark should exist');
+  const w = sampleWorld(bridge.x, bridge.z);
+  assert.equal(w.surf, SURF.BRIDGE);
+  assert.ok(w.h > 2.0, `Expected bridge deck above water, got y=${w.h}`);
+  assert.ok(w.dRoad < 1.0, `Expected bridge near road centerline, got dRoad=${w.dRoad}`);
 });
