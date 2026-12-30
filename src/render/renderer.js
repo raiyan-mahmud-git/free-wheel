@@ -87,7 +87,7 @@ export function createRenderer(gl, canvas, state) {
       Mat4.perspective(projMat, fovDeg * DEG, aspect, 0.12, 1100.0);
 
       // Camera position & orientation (live slow orbit on title screen!)
-      let camPos, lookDir, headRoll = 0;
+      let camPos, lookDir, headRoll = 0, rollYaw = 0;
       if (!state.started) {
         const orbit = Math.sin(tSec * 0.14) * 0.24;
         const baseY = sampleHeight(0, 0);
@@ -103,12 +103,13 @@ export function createRenderer(gl, canvas, state) {
         camPos = [state.x + rx * bobX, state.y + eyeH + bobY, state.z + rz * bobX];
 
         const totYaw = state.yaw + state.lookYaw;
+        rollYaw = totYaw;
         const cp = Math.cos(state.lookPitch), sp = Math.sin(state.lookPitch);
         lookDir = [-Math.sin(totYaw) * cp, sp, -Math.cos(totYaw) * cp];
         headRoll = state.lean * 0.72 + Math.sin(state.pedalPhase) * (state.sprint ? 0.024 : 0.008);
       }
 
-      const up = [Math.sin(headRoll) * Math.cos(state.yaw), Math.cos(headRoll), -Math.sin(headRoll) * Math.sin(state.yaw)];
+      const up = [Math.sin(headRoll) * Math.cos(rollYaw), Math.cos(headRoll), -Math.sin(headRoll) * Math.sin(rollYaw)];
       Mat4.lookAt(viewMat, camPos, [camPos[0] + lookDir[0], camPos[1] + lookDir[1], camPos[2] + lookDir[2]], up);
       Mat4.multiply(vpMat, projMat, viewMat);
 
