@@ -6,6 +6,7 @@ import { ensureImmediateChunks, updateChunkStreaming } from './world/chunks.js';
 import { stepPhysics } from './game/physics.js';
 import { updateHUD } from './ui/hud.js';
 import { initMenus } from './ui/menus.js';
+import { toggleDebug, recordFrameAndUpdateDebug } from './ui/debug.js';
 
 const { canvas, gl } = initGL('glcanvas', 'fallback');
 const fxCanvas = document.getElementById('fxcanvas');
@@ -30,7 +31,7 @@ const actions = initMenus({
   ensureChunks: () => ensureImmediateChunks(gl, state.x, state.z),
 });
 
-initInput(canvas, actions);
+initInput(canvas, { ...actions, toggleDebug });
 
 // Pre-build initial valley chunks right before first frame!
 ensureImmediateChunks(gl, state.x, state.z);
@@ -41,7 +42,8 @@ let accum = 0;
 
 function render(now) {
   requestAnimationFrame(render);
-  const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+  const frameMs = now - lastTime;
+  const rawDt = Math.min(frameMs / 1000, 0.05);
   lastTime = now;
   const tSec = now * 0.001;
 
@@ -60,6 +62,7 @@ function render(now) {
   updateChunkStreaming(gl, state.x, state.z);
   renderScene(now, tSec);
   updateHUD(now);
+  recordFrameAndUpdateDebug(now, frameMs);
 }
 
 requestAnimationFrame(render);

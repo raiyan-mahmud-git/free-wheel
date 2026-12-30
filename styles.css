@@ -682,6 +682,31 @@ kbd {
   .btn-label { display: none; }
 }
 
+/* Debug overlay toggled with F3 */
+#debug-overlay {
+  display: none;
+  position: fixed;
+  top: 76px;
+  left: 16px;
+  z-index: 40;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(10, 15, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+#debug-overlay.open {
+  display: block;
+}
+
 /* WebGL error fallback */
 #fallback {
   display: none;
