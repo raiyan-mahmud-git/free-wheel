@@ -241,16 +241,20 @@ export function buildChunk(gl, cx, cz) {
     gates.push({ x:road.x, y, z:road.z, yaw, passed:false, id:`${cx},${cz},${Math.round(road.x)}` });
   };
   const tryAddRamp = (rx, rz) => {
-    if (rx < ox || rx >= ox + CHUNK_SIZE || rz < oz || rz >= oz + CHUNK_SIZE) return;
-    const s = sampleWorld(rx, rz);
+    const road = findNearestRoad(rx, rz);
+    if (road.x < ox || road.x >= ox + CHUNK_SIZE || road.z < oz || road.z >= oz + CHUNK_SIZE) return;
+    const s = sampleWorld(road.x, road.z);
     if (s.rawH < SEA_LEVEL + 1.5) return;
-    const yaw = 0; // faces -Z
-    props.ramp.push({ x:rx, y:s.h - 0.08, z:rz, s:1.0, yaw, sway:0, tint:[1,1,1] });
-    ramps.push({ x:rx, y:s.h - 0.08, z:rz, yaw, hw:1.7, hl:2.8 });
+    // Align ramp tangent to the road; flip if needed so ride-up (-Z local) heads north (-Z world)
+    let yaw = getRoadPropYaw(road.x, road.z);
+    const upZ = -Math.cos(yaw);
+    if (upZ > 0) yaw += PI;
+    props.ramp.push({ x: road.x, y: s.h - 0.08, z: road.z, s: 1.0, yaw, sway: 0, tint: [1, 1, 1] });
+    ramps.push({ x: road.x, y: s.h - 0.08, z: road.z, yaw });
   };
 
   if (cx === 0 && cz === -1) tryAddGate(0, -48);
-  if (cx === 0 && cz === -2) tryAddRamp(0.5, -108);
+  if (cx === -1 && cz === -2) tryAddRamp(0.5, -108);
   if (rng() < 0.2 && !(cx === 0 && cz === 0)) {
     const gx = ox + CHUNK_SIZE * 0.5, gz = oz + CHUNK_SIZE * 0.5;
     if (sampleWorld(gx, gz).dRoad < 24) tryAddGate(gx, gz);
@@ -258,11 +262,7 @@ export function buildChunk(gl, cx, cz) {
   if (rng() < 0.14 && !(cx === 0 && cz === 0)) {
     const rx = ox + 20 + rng() * (CHUNK_SIZE - 40);
     const rz = oz + 20 + rng() * (CHUNK_SIZE - 40);
-    const s = sampleWorld(rx, rz);
-    if (s.dRoad < 4 && s.rawH > 3) {
-      props.ramp.push({ x:rx, y:s.h - 0.08, z:rz, s:1.0, yaw:0, sway:0, tint:[1,1,1] });
-      ramps.push({ x:rx, y:s.h - 0.08, z:rz, yaw:0, hw:1.7, hl:2.8 });
-    }
+    if (sampleWorld(rx, rz).dRoad < 24) tryAddRamp(rx, rz);
   }
 
   return {

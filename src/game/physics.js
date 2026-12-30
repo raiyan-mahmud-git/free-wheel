@@ -6,6 +6,7 @@ import { state } from '../core/state.js';
 import { keys } from '../core/input.js';
 import { audio } from '../audio/audio.js';
 import { getAtmosphere } from '../render/atmosphere.js';
+import { evaluateRamp } from './ramp.js';
 
 export const GEAR_MAX_SPEED = [0, 4.6, 6.2, 8.0, 9.8, 11.8, 13.9, 16.0, 18.6]; // m/s flat sweet spot
 export const GEAR_TORQUE    = [0, 11.5, 9.8, 8.2, 7.0, 6.0, 5.1, 4.4, 3.8];
@@ -110,6 +111,8 @@ export function stepPhysics(dt, { isDragging, isPointerLocked, showToast }) {
   }
 
   // Integrate horizontal position
+  const prevX = state.x;
+  const prevZ = state.z;
   const nfx = -Math.sin(state.yaw);
   const nfz = -Math.cos(state.yaw);
   state.x += nfx * state.speed * dt;
@@ -155,13 +158,23 @@ export function stepPhysics(dt, { isDragging, isPointerLocked, showToast }) {
           showToast(`Trail Gate #${state.gatesPassed}`, 'Stamina Boost!');
         }
       }
-      // Stunt jump ramp surface elevation
+      // Stunt jump ramp surface elevation, solid back/sides, and front-lip launch
       for (const r of ch.ramps) {
-        const rx = state.x - r.x, rz = state.z - r.z;
-        if (Math.abs(rx) < r.hw && rz > -r.hl && rz < r.hl) {
-          const progress = clamp((r.hl - rz) / (r.hl * 1.9), 0, 1);
-          rampH = Math.max(rampH, r.y + progress * 1.25);
-          if (progress > 0.86 && state.grounded && state.speed > 5.0) {
+        const res = evaluateRamp(r, state.x, state.z, prevX, prevZ, state.y, nfx, nfz, state.speed, state.grounded);
+        if (!res.hit) continue;
+        if (res.blocked) {
+          state.x = res.pushX;
+          state.z = res.pushZ;
+          if (state.speed > 3.5) {
+            state.speed *= 0.45;
+            state.forkVel -= 4.5;
+            audio.thump(0.65);
+          } else {
+            state.speed *= 0.2;
+          }
+        } else {
+          rampH = Math.max(rampH, res.height);
+          if (res.launch) {
             state.vy = 3.2 + Math.min(6.5, state.speed * 0.35);
             state.grounded = false;
             audio.thump(0.35);

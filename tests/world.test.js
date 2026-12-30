@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mulberry32 } from '../src/core/math.js';
 import { getRoadCoords, getRoadNormal, getRoadPropYaw, findNearestRoad } from '../src/world/roads.js';
 import { SURF, getBiomeWeights, getBiomeName, sampleWorld, sampleHeight } from '../src/world/terrain.js';
+import { RAMP_SPEC, evaluateRamp } from '../src/game/ramp.js';
 
 test('same input produces deterministic height, biome, and road coordinates', () => {
   const pts = [
@@ -109,4 +110,47 @@ test('gate and rail yaw align within 3 degrees of road normal and tangent on 50 
     assert.ok(railErrDeg < 3.0, `Rail misaligned by ${railErrDeg.toFixed(2)} deg at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`);
   }
   assert.equal(checked, 50);
+});
+
+test('ramp: front launch only at lip, back is solid obstacle, side does not launch', () => {
+  const r = { x: 10, y: 5, z: -20, yaw: 0 };
+
+  // Approach from front (local +Z -> -Z), mid-slope: elevates smoothly, no launch yet
+  const mid = evaluateRamp(r, 10, -20 + 0.5, 10, -20 + 0.9, 5.5, 0, -1, 10, true);
+  assert.equal(mid.hit, true);
+  assert.equal(mid.blocked, false);
+  assert.equal(mid.launch, false);
+  assert.ok(mid.height > 5.4 && mid.height < 6.0);
+
+  // Reach lip from front going fast: launches!
+  const lip = evaluateRamp(r, 10, -20 - 1.1, 10, -20 - 0.7, 6.1, 0, -1, 12, true);
+  assert.equal(lip.hit, true);
+  assert.equal(lip.blocked, false);
+  assert.equal(lip.launch, true);
+  assert.ok(Math.abs(lip.height - (r.y + RAMP_SPEC.height * ((RAMP_SPEC.zFront - (-1.1)) / (RAMP_SPEC.zFront - RAMP_SPEC.zBack)))) < 1e-6);
+
+  // Approach from back (local -Z -> +Z) at ground level: solid obstacle, never launches
+  const back = evaluateRamp(r, 10, -20 - 1.35, 10, -20 - 2.0, 5.0, 0, 1, 10, true);
+  assert.equal(back.hit, true);
+  assert.equal(back.blocked, true);
+  assert.equal(back.launch, false);
+  assert.ok(back.pushZ < r.z + RAMP_SPEC.zBack);
+
+  // Approach from side (local +X -> -X) at ground level: blocked, never launches
+  const side = evaluateRamp(r, 10 + 1.4, -20 + 0.2, 10 + 2.0, -20 + 0.2, 5.0, -1, 0, 10, true);
+  assert.equal(side.hit, true);
+  assert.equal(side.blocked, true);
+  assert.equal(side.launch, false);
+  assert.ok(side.pushX > r.x + RAMP_SPEC.hw);
+
+  // Cross sideways near lip already on top: never launches sideways
+  const sideTop = evaluateRamp(r, 10 - 0.2, -20 - 1.1, 10 + 0.2, -20 - 1.1, 6.1, -1, 0, 10, true);
+  assert.equal(sideTop.launch, false);
+
+  // Rotated ramp (90 deg): front ride-up is now local -Z -> world (+1, 0)
+  const r90 = { x: 0, y: 0, z: 0, yaw: Math.PI * 0.5 };
+  // instVS: local (0, -1) -> world (sin(90), -cos(90)) = (1, 0)
+  const lip90 = evaluateRamp(r90, 1.1, 0, 0.7, 0, 1.1, 1, 0, 12, true);
+  assert.equal(lip90.hit, true);
+  assert.equal(lip90.launch, true);
 });
