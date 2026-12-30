@@ -1,6 +1,8 @@
 # FREEWHEEL — Notes & Baselines
 
-## Step 1: Baseline Performance (2026-12-30)
+## Step 1: Baseline Performance (2026-12-30) — UNRELIABLE
+
+> **WARNING: Unreliable baseline.** During this automated 60-second run, the rider left the road and became stuck in Shallow Water against a bank (~0.2 km/h for part of the run), so chunk streaming churn was much lower than real riding. **Must be re-measured while riding fast on a paved road before Step 3.**
 
 Measured in the built-in browser view on `http://localhost:8000/` with the `F3` debug overlay enabled over **60.15 s** of riding (`KeyW` held in three ~20s legs; 119 loaded chunks):
 
@@ -25,7 +27,7 @@ Measured in the built-in browser view on `http://localhost:8000/` with the `F3` 
 
 ## Observations for Later Steps (Not Changed in Step 1)
 
-- **Lagoon Causeway landmark teleport:** Fast-traveling to `Lagoon Causeway` `(105, -185)` places the rider in `Shallow Water` (`y = -0.5`) rather than on the road/timber bridge deck.
+- **Lagoon Causeway landmark teleport:** *(Fixed in Step 2 — moved to `(252, -250)` on a real `SURF.BRIDGE` timber bridge deck above water.)*
 - **Map generation cost:** `src/ui/worldmap.js` allocates a new `260×260` offscreen canvas and samples `sampleWorld` synchronously each time the map opens.
 - **Per-frame matrix allocations:** `src/render/renderer.js` calls `Mat4.create()` inside the per-frame windmill and cockpit rendering passes (`mm`, `mvpM`, `leverM`, `forkM`, `wheelM`, `gpsM`).
 - **Instanced batch cap:** `drawInstancedBatch` in `src/render/renderer.js` caps each prop type at `2500` instances per frame (`scratchPos` / `scratchRot` / `scratchTint`).
