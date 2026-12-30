@@ -29,7 +29,7 @@ export function getRoadCoords(x, z) {
   const tgz = mod(twz + TRAIL_PERIOD * 0.5, TRAIL_PERIOD) - TRAIL_PERIOD * 0.5;
   const dTrail = Math.min(Math.abs(tgx), Math.abs(tgz));
 
-  return { dRoad, dTrail, gx, gz, tgx, tgz, isNS: Math.abs(gx) < Math.abs(gz) };
+  return { dRoad, dTrail, gx, gz, tgx, tgz, wx, wz, twx, twz, isNS: Math.abs(gx) < Math.abs(gz) };
 }
 
 // Helper to find closest paved road coordinate via short gradient step

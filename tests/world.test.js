@@ -22,6 +22,19 @@ test('same input produces deterministic height, biome, and road coordinates', ()
   }
 });
 
+test('getRoadCoords returns smooth unwrapped coords consistent with wrapped offsets', () => {
+  const pts = [[0, 0], [123.4, -567.8], [-420, 310], [888, 999]];
+  for (const [x, z] of pts) {
+    const r = getRoadCoords(x, z);
+    assert.ok(Number.isFinite(r.wx) && Number.isFinite(r.wz));
+    assert.ok(Number.isFinite(r.twx) && Number.isFinite(r.twz));
+    const gx = (((r.wx + 180) % 360) + 360) % 360 - 180;
+    const gz = (((r.wz + 180) % 360) + 360) % 360 - 180;
+    assert.ok(Math.abs(gx - r.gx) < 1e-9);
+    assert.ok(Math.abs(gz - r.gz) < 1e-9);
+  }
+});
+
 test('(0, 0) is on a paved road', () => {
   const w = sampleWorld(0, 0);
   assert.equal(w.dRoad, 0);

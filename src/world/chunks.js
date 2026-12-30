@@ -18,6 +18,7 @@ export function buildChunk(gl, cx, cz) {
   const pos = new Float32Array(nVerts * 3);
   const norm = new Float32Array(nVerts * 3);
   const data = new Float32Array(nVerts * 4);
+  const roadCoord = new Float32Array(nVerts * 4);
   const tmpN = [0, 1, 0];
 
   let hasWater = false;
@@ -41,6 +42,11 @@ export function buildChunk(gl, cx, cz) {
       data[vi*4+1] = s.dTrail;
       data[vi*4+2] = s.rawH;
       data[vi*4+3] = b.nTemp;
+      // Smooth unwrapped warped coordinates for exact per-pixel road/trail distance in fragment shader
+      roadCoord[vi*4]   = s.rc.wx;
+      roadCoord[vi*4+1] = s.rc.wz;
+      roadCoord[vi*4+2] = s.rc.twx;
+      roadCoord[vi*4+3] = s.rc.twz;
       if (s.rawH < SEA_LEVEL + 0.5) hasWater = true;
       if (s.h < minY) minY = s.h;
       if (s.h > maxY) maxY = s.h;
@@ -69,6 +75,8 @@ export function buildChunk(gl, cx, cz) {
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
   const bData = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bData); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+  const bRoad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bRoad); gl.bufferData(gl.ARRAY_BUFFER, roadCoord, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
   const bIdx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
@@ -266,7 +274,7 @@ export function buildChunk(gl, cx, cz) {
 
   return {
     cx, cz, ox, oz, minY, maxY,
-    vao, bufs: [bPos, bNorm, bData, bIdx], count: idx.length,
+    vao, bufs: [bPos, bNorm, bData, bRoad, bIdx], count: idx.length,
     waterVAO, waterBufs, waterCount,
     props, colliders, gates, ramps, windmills,
   };
