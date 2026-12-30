@@ -77,6 +77,7 @@ export function initMenus({ canvas, ensureChunks }) {
     state.mapOpen = force !== undefined ? force : !state.mapOpen;
     document.getElementById('map-modal').classList.toggle('open', state.mapOpen);
     if (state.mapOpen) {
+      audio.silence();
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       renderWorldMap();
       updateMapStats({ onTeleport: onMapTeleport });

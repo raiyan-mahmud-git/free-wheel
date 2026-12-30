@@ -7,6 +7,7 @@ import { stepPhysics } from './game/physics.js';
 import { updateHUD } from './ui/hud.js';
 import { initMenus } from './ui/menus.js';
 import { toggleDebug, recordFrameAndUpdateDebug } from './ui/debug.js';
+import { audio } from './audio/audio.js';
 
 const { canvas, gl } = initGL('glcanvas', 'fallback');
 const fxCanvas = document.getElementById('fxcanvas');
@@ -25,6 +26,10 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) audio.silence();
+});
 
 const actions = initMenus({
   canvas,
