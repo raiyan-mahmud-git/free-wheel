@@ -1,5 +1,5 @@
 import { PI, TAU, clamp, mulberry32 } from '../core/math.js';
-import { ROAD_HALF, TRAIL_HALF, getRoadCoords, findNearestRoad } from './roads.js';
+import { ROAD_HALF, TRAIL_HALF, getRoadCoords, getRoadNormal, getRoadPropYaw, findNearestRoad } from './roads.js';
 import { SEA_LEVEL, getBiomeWeights, sampleWorld, sampleHeight, sampleNormal } from './terrain.js';
 import { LANDMARKS } from './landmarks.js';
 
@@ -18,6 +18,7 @@ export function buildChunk(gl, cx, cz) {
   const pos = new Float32Array(nVerts * 3);
   const norm = new Float32Array(nVerts * 3);
   const data = new Float32Array(nVerts * 4);
+  const roadCoord = new Float32Array(nVerts * 4);
   const tmpN = [0, 1, 0];
 
   let hasWater = false;
@@ -41,6 +42,11 @@ export function buildChunk(gl, cx, cz) {
       data[vi*4+1] = s.dTrail;
       data[vi*4+2] = s.rawH;
       data[vi*4+3] = b.nTemp;
+      // Smooth unwrapped warped coordinates for exact per-pixel road/trail distance in fragment shader
+      roadCoord[vi*4]   = s.rc.wx;
+      roadCoord[vi*4+1] = s.rc.wz;
+      roadCoord[vi*4+2] = s.rc.twx;
+      roadCoord[vi*4+3] = s.rc.twz;
       if (s.rawH < SEA_LEVEL + 0.5) hasWater = true;
       if (s.h < minY) minY = s.h;
       if (s.h > maxY) maxY = s.h;
@@ -69,6 +75,8 @@ export function buildChunk(gl, cx, cz) {
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
   const bData = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bData); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+  const bRoad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bRoad); gl.bufferData(gl.ARRAY_BUFFER, roadCoord, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
   const bIdx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
@@ -117,6 +125,17 @@ export function buildChunk(gl, cx, cz) {
   const ramps = [];
   const windmills = [];
 
+  // Helper: keep a clear radius around every landmark so trees/rocks/cottages never hide them
+  const isNearLandmark = (px, pz, pad = 0) => {
+    for (const lm of LANDMARKS) {
+      if (lm.id === 'valley') continue;
+      const clearR = (lm.id === 'mill' ? 16 : 11) + pad;
+      const dx = px - lm.x, dz = pz - lm.z;
+      if (dx * dx + dz * dz < clearR * clearR) return true;
+    }
+    return false;
+  };
+
   // Scatter trees, rocks & flowers
   const density = 32;
   for (let i = 0; i < density; i++) {
@@ -125,6 +144,7 @@ export function buildChunk(gl, cx, cz) {
     const s = sampleWorld(px, pz);
     if (s.rawH < SEA_LEVEL + 0.9) continue;
     if (s.dRoad < ROAD_HALF + 3.2 || s.dTrail < TRAIL_HALF + 2.2) continue;
+    if (isNearLandmark(px, pz)) continue;
     const b = getBiomeWeights(px, pz);
     const roll = rng();
 
@@ -176,7 +196,7 @@ export function buildChunk(gl, cx, cz) {
       const px = ox + 10 + rng() * (CHUNK_SIZE - 20);
       const pz = oz + 10 + rng() * (CHUNK_SIZE - 20);
       const s = sampleWorld(px, pz);
-      if (s.rawH > 4.5 && s.h < 34 && s.dRoad > 13.5 && s.dRoad < 34) {
+      if (s.rawH > 4.5 && s.h < 34 && s.dRoad > 13.5 && s.dRoad < 34 && !isNearLandmark(px, pz, 5)) {
         const yaw = rng() * TAU;
         props.cottage.push({ x:px, y:s.h - 0.15, z:pz, s:1.0, yaw, sway:0, tint:[1,1,1] });
         colliders.push({ x:px, z:pz, r:3.4 });
@@ -193,20 +213,16 @@ export function buildChunk(gl, cx, cz) {
       const pz = oz + lz + stepP * 0.5;
       const s = sampleWorld(px, pz);
       if (s.dRoad > 2.5 && s.dRoad < 6.4) {
-        // Estimate road normal vector
-        const eps = 1.2;
-        const gx = getRoadCoords(px + eps, pz).dRoad - getRoadCoords(px - eps, pz).dRoad;
-        const gz = getRoadCoords(px, pz + eps).dRoad - getRoadCoords(px, pz - eps).dRoad;
-        const len = Math.hypot(gx, gz) || 1;
-        const nx = gx / len, nz = gz / len;
-        const rx = px + nx * (4.9 - s.dRoad);
-        const rz = pz + nz * (4.9 - s.dRoad);
+        // Use signed road coordinate gradient for accurate outward normal & yaw
+        const n = getRoadNormal(px, pz);
+        const rx = px + n.x * (4.9 - s.dRoad);
+        const rz = pz + n.z * (4.9 - s.dRoad);
         const rs = sampleWorld(rx, rz);
-        const yaw = Math.atan2(nx, nz);
+        const yaw = getRoadPropYaw(rx, rz);
         if (rs.rawH < SEA_LEVEL + 0.5) {
-          props.rail.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw: yaw + PI * 0.5, sway:0, tint:[1,1,1] });
+          props.rail.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw, sway:0, tint:[1,1,1] });
         } else if (rng() < 0.24) {
-          props.post.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw, sway:0, tint:[1,1,1] });
+          props.post.push({ x:rx, y:rs.h, z:rz, s:1.0, yaw: Math.atan2(n.x, -n.z), sway:0, tint:[1,1,1] });
         }
       }
     }
@@ -231,25 +247,26 @@ export function buildChunk(gl, cx, cz) {
   const tryAddGate = (gx, gz) => {
     if (gx < ox || gx >= ox + CHUNK_SIZE || gz < oz || gz >= oz + CHUNK_SIZE) return;
     const road = findNearestRoad(gx, gz);
-    const eps = 2.0;
-    const dx = getRoadCoords(road.x + eps, road.z).dRoad - getRoadCoords(road.x - eps, road.z).dRoad;
-    const dz = getRoadCoords(road.x, road.z + eps).dRoad - getRoadCoords(road.x, road.z - eps).dRoad;
-    const yaw = Math.atan2(dx, dz) + PI * 0.5;
+    const yaw = getRoadPropYaw(road.x, road.z);
     const y = sampleHeight(road.x, road.z);
     props.gate.push({ x:road.x, y, z:road.z, s:1.05, yaw, sway:0, tint:[1,1,1] });
     gates.push({ x:road.x, y, z:road.z, yaw, passed:false, id:`${cx},${cz},${Math.round(road.x)}` });
   };
   const tryAddRamp = (rx, rz) => {
-    if (rx < ox || rx >= ox + CHUNK_SIZE || rz < oz || rz >= oz + CHUNK_SIZE) return;
-    const s = sampleWorld(rx, rz);
+    const road = findNearestRoad(rx, rz);
+    if (road.x < ox || road.x >= ox + CHUNK_SIZE || road.z < oz || road.z >= oz + CHUNK_SIZE) return;
+    const s = sampleWorld(road.x, road.z);
     if (s.rawH < SEA_LEVEL + 1.5) return;
-    const yaw = 0; // faces -Z
-    props.ramp.push({ x:rx, y:s.h - 0.08, z:rz, s:1.0, yaw, sway:0, tint:[1,1,1] });
-    ramps.push({ x:rx, y:s.h - 0.08, z:rz, yaw, hw:1.7, hl:2.8 });
+    // Align ramp tangent to the road; flip if needed so ride-up (-Z local) heads north (-Z world)
+    let yaw = getRoadPropYaw(road.x, road.z);
+    const upZ = -Math.cos(yaw);
+    if (upZ > 0) yaw += PI;
+    props.ramp.push({ x: road.x, y: s.h - 0.08, z: road.z, s: 1.0, yaw, sway: 0, tint: [1, 1, 1] });
+    ramps.push({ x: road.x, y: s.h - 0.08, z: road.z, yaw });
   };
 
   if (cx === 0 && cz === -1) tryAddGate(0, -48);
-  if (cx === 0 && cz === -2) tryAddRamp(0.5, -108);
+  if (cx === -1 && cz === -2) tryAddRamp(0.5, -108);
   if (rng() < 0.2 && !(cx === 0 && cz === 0)) {
     const gx = ox + CHUNK_SIZE * 0.5, gz = oz + CHUNK_SIZE * 0.5;
     if (sampleWorld(gx, gz).dRoad < 24) tryAddGate(gx, gz);
@@ -257,16 +274,12 @@ export function buildChunk(gl, cx, cz) {
   if (rng() < 0.14 && !(cx === 0 && cz === 0)) {
     const rx = ox + 20 + rng() * (CHUNK_SIZE - 40);
     const rz = oz + 20 + rng() * (CHUNK_SIZE - 40);
-    const s = sampleWorld(rx, rz);
-    if (s.dRoad < 4 && s.rawH > 3) {
-      props.ramp.push({ x:rx, y:s.h - 0.08, z:rz, s:1.0, yaw:0, sway:0, tint:[1,1,1] });
-      ramps.push({ x:rx, y:s.h - 0.08, z:rz, yaw:0, hw:1.7, hl:2.8 });
-    }
+    if (sampleWorld(rx, rz).dRoad < 24) tryAddRamp(rx, rz);
   }
 
   return {
     cx, cz, ox, oz, minY, maxY,
-    vao, bufs: [bPos, bNorm, bData, bIdx], count: idx.length,
+    vao, bufs: [bPos, bNorm, bData, bRoad, bIdx], count: idx.length,
     waterVAO, waterBufs, waterCount,
     props, colliders, gates, ramps, windmills,
   };

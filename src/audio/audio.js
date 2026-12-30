@@ -62,6 +62,12 @@ export class AudioEngine {
     this.enabled = on;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(on ? 0.65 : 0.0, this.ctx.currentTime, 0.06);
   }
+  silence() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.windGain) this.windGain.gain.setTargetAtTime(0.0, t, 0.05);
+    if (this.tireGain) this.tireGain.gain.setTargetAtTime(0.0, t, 0.05);
+  }
   update(dt, speed, surf, grounded, pedaling, tucking, nightAmt) {
     if (!this.ctx || !this.enabled || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;

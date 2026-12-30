@@ -11,6 +11,7 @@ layout(location=5) in vec3 aInstTint;     // rgb tint multiplier
 
 uniform mat4 uVP;
 uniform float uTime;
+uniform float uSpinZ;
 
 out vec3 vPos;
 out vec3 vNorm;
@@ -23,6 +24,13 @@ void main() {
   float sc = aInstPosScale.w;
 
   vec3 lp = aPos;
+  vec3 ln = aNorm;
+  // Optional Z-axis spin (used by windmill sails so they share world prop lighting & yaw convention)
+  if (uSpinZ != 0.0) {
+    float cz = cos(uSpinZ), sz = sin(uSpinZ);
+    lp.xy = vec2(lp.x * cz - lp.y * sz, lp.x * sz + lp.y * cz);
+    ln.xy = vec2(ln.x * cz - ln.y * sz, ln.x * sz + ln.y * cz);
+  }
   // Gentle breeze sway on foliage and grass tufts
   if (sway > 0.0 && lp.y > 0.2) {
     float phase = uTime * 1.7 + aInstPosScale.x * 0.17 + aInstPosScale.z * 0.13;
@@ -33,7 +41,7 @@ void main() {
 
   float cy = cos(yaw), sy = sin(yaw);
   vec3 wp = vec3(lp.x * cy - lp.z * sy, lp.y, lp.x * sy + lp.z * cy) * sc + aInstPosScale.xyz;
-  vec3 wn = vec3(aNorm.x * cy - aNorm.z * sy, aNorm.y, aNorm.x * sy + aNorm.z * cy);
+  vec3 wn = vec3(ln.x * cy - ln.z * sy, ln.y, ln.x * sy + ln.z * cy);
 
   vPos = wp;
   vNorm = wn;

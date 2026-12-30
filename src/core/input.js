@@ -3,6 +3,7 @@ import { state } from './state.js';
 
 export const keys = {};
 let dragging = false;
+let hopNeedsRelease = false;
 let lastMX = 0;
 let lastMY = 0;
 
@@ -13,11 +14,18 @@ export function isDragging() {
 export function initInput(canvas, actions) {
   window.addEventListener('keydown', e => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'F3'].includes(e.code)) e.preventDefault();
+    if (e.code === 'Space' && hopNeedsRelease) return;
     keys[e.code] = true;
     if (!e.repeat) handleKeyTap(e.code, actions);
   });
-  window.addEventListener('keyup', e => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space') hopNeedsRelease = false;
+    keys[e.code] = false;
+  });
+  window.addEventListener('blur', () => {
+    hopNeedsRelease = false;
+    for (const k in keys) keys[k] = false;
+  });
 
   // Mouse look (supports smooth drag AND optional pointer lock!)
   canvas.addEventListener('mousedown', e => {
@@ -85,7 +93,13 @@ export function initInput(canvas, actions) {
 function handleKeyTap(code, actions) {
   if (code === 'F3' && actions.toggleDebug) { actions.toggleDebug(); return; }
   if (!state.started) {
-    if (code === 'Enter' || code === 'Space') actions.startRide();
+    if (code === 'Enter' || code === 'Space') {
+      if (code === 'Space') {
+        keys['Space'] = false;
+        hopNeedsRelease = true;
+      }
+      actions.startRide();
+    }
     return;
   }
   if (code === 'KeyM') { actions.toggleMap(); return; }

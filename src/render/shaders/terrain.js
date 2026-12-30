@@ -5,14 +5,18 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNorm;
 // aData: x = dRoad, y = dTrail, z = rawH, w = tempBias
 layout(location=2) in vec4 aData;
+// aRoadCoord: unwrapped warped coords (wx, wz, twx, twz)
+layout(location=3) in vec4 aRoadCoord;
 uniform mat4 uVP;
 out vec3 vPos;
 out vec3 vNorm;
 out vec4 vData;
+out vec4 vRoadCoord;
 void main() {
   vPos = aPos;
   vNorm = aNorm;
   vData = aData;
+  vRoadCoord = aRoadCoord;
   gl_Position = uVP * vec4(aPos, 1.0);
 }`;
 
@@ -21,6 +25,7 @@ precision highp float;
 in vec3 vPos;
 in vec3 vNorm;
 in vec4 vData;
+in vec4 vRoadCoord;
 
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
@@ -49,8 +54,21 @@ float vnoise(vec2 p) {
 void main() {
   vec3 N = normalize(vNorm);
   vec3 V = normalize(uCamPos - vPos);
-  float dRoad = vData.x;
-  float dTrail = vData.y;
+  // Compute exact road & trail distances per pixel from smooth unwrapped warped coords
+  const float ROAD_PERIOD = 360.0;
+  const float TRAIL_PERIOD = 180.0;
+  float gx = mod(vRoadCoord.x + ROAD_PERIOD * 0.5, ROAD_PERIOD) - ROAD_PERIOD * 0.5;
+  float gz = mod(vRoadCoord.y + ROAD_PERIOD * 0.5, ROAD_PERIOD) - ROAD_PERIOD * 0.5;
+  float absGx = abs(gx);
+  float absGz = abs(gz);
+  float dRoad = min(absGx, absGz);
+  bool isNS = absGx < absGz;
+  float roadAlong = isNS ? vRoadCoord.y : vRoadCoord.x;
+
+  float tgx = mod(vRoadCoord.z + TRAIL_PERIOD * 0.5, TRAIL_PERIOD) - TRAIL_PERIOD * 0.5;
+  float tgz = mod(vRoadCoord.w + TRAIL_PERIOD * 0.5, TRAIL_PERIOD) - TRAIL_PERIOD * 0.5;
+  float dTrail = min(abs(tgx), abs(tgz));
+
   float rawH = vData.z;
   float tempBias = vData.w;
   float h = vPos.y;
@@ -108,8 +126,8 @@ void main() {
   if (roadMask > 0.01) {
     bool isBridge = rawH < 0.35;
     if (isBridge) {
-      // Wooden plank bridge deck with subtle plank seam lines
-      float plank = sin((vPos.x + vPos.z) * 5.2);
+      // Wooden plank bridge deck with subtle plank seam lines perpendicular to road
+      float plank = sin(roadAlong * 5.2);
       float seam = smoothstep(0.92, 0.99, abs(plank));
       vec3 wood = mix(vec3(0.46, 0.32, 0.20), vec3(0.38, 0.26, 0.16), nFine * 0.6 + seam * 0.4);
       // Edge curb planks
@@ -123,8 +141,8 @@ void main() {
       vec3 asphalt = mix(vec3(0.18, 0.19, 0.21), vec3(0.24, 0.25, 0.27), grain * 0.65 + nMed * 0.35);
       // Crisp white edge lines
       float edgeLine = smoothstep(0.14, 0.04, abs(dRoad - 3.85));
-      // Smooth anti-aliased dashed yellow center line using clean world-space rhythm
-      float dashWave = sin((vPos.x + vPos.z) * 0.62);
+      // Smooth anti-aliased dashed yellow center line based on distance along the road
+      float dashWave = sin(roadAlong * 0.62);
       float dash = smoothstep(0.05, 0.25, dashWave);
       float centerLine = smoothstep(0.12, 0.03, dRoad) * dash;
       asphalt = mix(asphalt, vec3(0.90, 0.90, 0.88), edgeLine * 0.88);

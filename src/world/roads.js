@@ -29,7 +29,7 @@ export function getRoadCoords(x, z) {
   const tgz = mod(twz + TRAIL_PERIOD * 0.5, TRAIL_PERIOD) - TRAIL_PERIOD * 0.5;
   const dTrail = Math.min(Math.abs(tgx), Math.abs(tgz));
 
-  return { dRoad, dTrail, gx, gz, tgx, tgz, isNS: Math.abs(gx) < Math.abs(gz) };
+  return { dRoad, dTrail, gx, gz, tgx, tgz, wx, wz, twx, twz, isNS: Math.abs(gx) < Math.abs(gz) };
 }
 
 // Helper to find closest paved road coordinate via short gradient step
@@ -47,4 +47,38 @@ export function findNearestRoad(x, z) {
     bz -= (dz / len) * Math.min(d0 * 0.75, 5.5);
   }
   return { x: bx, z: bz };
+}
+
+// Unit normal pointing away from the nearest road centerline, using the signed
+// (unwrapped) road coordinate so the gradient stays accurate right at dRoad = 0.
+export function getRoadNormal(x, z) {
+  const rc = getRoadCoords(x, z);
+  const eps = 1.0;
+  const cXp = getRoadCoords(x + eps, z);
+  const cXm = getRoadCoords(x - eps, z);
+  const cZp = getRoadCoords(x, z + eps);
+  const cZm = getRoadCoords(x, z - eps);
+  const ddx = rc.isNS ? (cXp.wx - cXm.wx) : (cXp.wz - cXm.wz);
+  const ddz = rc.isNS ? (cZp.wx - cZm.wx) : (cZp.wz - cZm.wz);
+  const len = Math.hypot(ddx, ddz) || 1;
+  const sign = (rc.isNS ? rc.gx : rc.gz) >= 0 ? 1 : -1;
+  return { x: (ddx / len) * sign, z: (ddz / len) * sign, rc };
+}
+
+// Instance shader rotation: (x*cos(y) - z*sin(y), x*sin(y) + z*cos(y)).
+// With yaw = atan2(n.z, n.x), local +X aligns with road normal n (gate spans road)
+// and local +Z aligns with road tangent (-n.z, n.x) (rail runs along road).
+export function getRoadPropYaw(x, z) {
+  const n = getRoadNormal(x, z);
+  return Math.atan2(n.z, n.x);
+}
+
+// Rider heading (where forward is (-sin(yaw), -cos(yaw))) aligned along the
+// road tangent at (x, z), biased to face roughly north (-Z).
+export function getRoadHeadingYaw(x, z) {
+  const n = getRoadNormal(x, z);
+  let tx = -n.z;
+  let tz = n.x;
+  if (tz > 0) { tx = -tx; tz = -tz; }
+  return Math.atan2(-tx, -tz);
 }

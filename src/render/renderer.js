@@ -87,7 +87,7 @@ export function createRenderer(gl, canvas, state) {
       Mat4.perspective(projMat, fovDeg * DEG, aspect, 0.12, 1100.0);
 
       // Camera position & orientation (live slow orbit on title screen!)
-      let camPos, lookDir, headRoll = 0;
+      let camPos, lookDir, headRoll = 0, rollYaw = 0;
       if (!state.started) {
         const orbit = Math.sin(tSec * 0.14) * 0.24;
         const baseY = sampleHeight(0, 0);
@@ -103,12 +103,13 @@ export function createRenderer(gl, canvas, state) {
         camPos = [state.x + rx * bobX, state.y + eyeH + bobY, state.z + rz * bobX];
 
         const totYaw = state.yaw + state.lookYaw;
+        rollYaw = totYaw;
         const cp = Math.cos(state.lookPitch), sp = Math.sin(state.lookPitch);
         lookDir = [-Math.sin(totYaw) * cp, sp, -Math.cos(totYaw) * cp];
         headRoll = state.lean * 0.72 + Math.sin(state.pedalPhase) * (state.sprint ? 0.024 : 0.008);
       }
 
-      const up = [Math.sin(headRoll) * Math.cos(state.yaw), Math.cos(headRoll), -Math.sin(headRoll) * Math.sin(state.yaw)];
+      const up = [Math.sin(headRoll) * Math.cos(rollYaw), Math.cos(headRoll), -Math.sin(headRoll) * Math.sin(rollYaw)];
       Mat4.lookAt(viewMat, camPos, [camPos[0] + lookDir[0], camPos[1] + lookDir[1], camPos[2] + lookDir[2]], up);
       Mat4.multiply(vpMat, projMat, viewMat);
 
@@ -197,30 +198,30 @@ export function createRenderer(gl, canvas, state) {
       gl.uniform3fv(progInst.u.uLightPos, lightPos);
       gl.uniform3fv(progInst.u.uLightDir, lightDir);
       gl.uniform1f(progInst.u.uTime, tSec);
+      gl.uniform1f(progInst.u.uSpinZ, 0.0);
 
       for (const k of Object.keys(batch)) {
         drawInstancedBatch(k, batch[k], atm, vpMat, camPos, lightPos, lightDir, tSec);
       }
 
-      // Rotating Windmill Sails
-      for (const m of activeMills) {
-        const mm = Mat4.create();
-        Mat4.translate(mm, mm, m.x + Math.sin(m.yaw)*1.5*m.s, m.y, m.z + Math.cos(m.yaw)*1.5*m.s);
-        Mat4.rotateY(mm, mm, m.yaw);
-        Mat4.rotateZ(mm, mm, tSec * 0.52);
-        // Draw via bike shader quickly (single draw!)
-        const mvpM = Mat4.create();
-        Mat4.multiply(mvpM, vpMat, mm);
-        gl.useProgram(progBike.prog);
-        gl.uniformMatrix4fv(progBike.u.uMVP, false, mvpM);
-        gl.uniformMatrix4fv(progBike.u.uModel, false, mm);
-        gl.uniform3fv(progBike.u.uSunDir, atm.sunDir);
-        gl.uniform3fv(progBike.u.uSunColor, atm.sunColor);
-        gl.uniform3fv(progBike.u.uAmbient, atm.ambient);
-        gl.uniform1f(progBike.u.uUseTex, 0.0);
-        gl.uniform1f(progBike.u.uNight, atm.nightAmt);
-        gl.bindVertexArray(PROP_MESH.windmillBlades.vao);
-        gl.drawElements(gl.TRIANGLES, PROP_MESH.windmillBlades.count, gl.UNSIGNED_INT, 0);
+      // Rotating Windmill Sails (drawn with world-prop shader so lighting, fog, and yaw match tower)
+      if (activeMills.length) {
+        const sailList = [];
+        for (const m of activeMills) {
+          // Match instVS local +Z -> (-sin(yaw), 0, cos(yaw))
+          sailList.push({
+            x: m.x - Math.sin(m.yaw) * 1.5 * m.s,
+            y: m.y,
+            z: m.z + Math.cos(m.yaw) * 1.5 * m.s,
+            s: m.s,
+            yaw: m.yaw,
+            sway: 0,
+            tint: [1, 1, 1],
+          });
+        }
+        gl.uniform1f(progInst.u.uSpinZ, tSec * 0.52);
+        drawInstancedBatch('windmillBlades', sailList, atm, vpMat, camPos, lightPos, lightDir, tSec);
+        gl.uniform1f(progInst.u.uSpinZ, 0.0);
       }
 
       // ---------- PASS 4: TRANSLUCENT ANIMATED WATER ----------
