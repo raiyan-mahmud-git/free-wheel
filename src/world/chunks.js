@@ -125,6 +125,17 @@ export function buildChunk(gl, cx, cz) {
   const ramps = [];
   const windmills = [];
 
+  // Helper: keep a clear radius around every landmark so trees/rocks/cottages never hide them
+  const isNearLandmark = (px, pz, pad = 0) => {
+    for (const lm of LANDMARKS) {
+      if (lm.id === 'valley') continue;
+      const clearR = (lm.id === 'mill' ? 16 : 11) + pad;
+      const dx = px - lm.x, dz = pz - lm.z;
+      if (dx * dx + dz * dz < clearR * clearR) return true;
+    }
+    return false;
+  };
+
   // Scatter trees, rocks & flowers
   const density = 32;
   for (let i = 0; i < density; i++) {
@@ -133,6 +144,7 @@ export function buildChunk(gl, cx, cz) {
     const s = sampleWorld(px, pz);
     if (s.rawH < SEA_LEVEL + 0.9) continue;
     if (s.dRoad < ROAD_HALF + 3.2 || s.dTrail < TRAIL_HALF + 2.2) continue;
+    if (isNearLandmark(px, pz)) continue;
     const b = getBiomeWeights(px, pz);
     const roll = rng();
 
@@ -184,7 +196,7 @@ export function buildChunk(gl, cx, cz) {
       const px = ox + 10 + rng() * (CHUNK_SIZE - 20);
       const pz = oz + 10 + rng() * (CHUNK_SIZE - 20);
       const s = sampleWorld(px, pz);
-      if (s.rawH > 4.5 && s.h < 34 && s.dRoad > 13.5 && s.dRoad < 34) {
+      if (s.rawH > 4.5 && s.h < 34 && s.dRoad > 13.5 && s.dRoad < 34 && !isNearLandmark(px, pz, 5)) {
         const yaw = rng() * TAU;
         props.cottage.push({ x:px, y:s.h - 0.15, z:pz, s:1.0, yaw, sway:0, tint:[1,1,1] });
         colliders.push({ x:px, z:pz, r:3.4 });
