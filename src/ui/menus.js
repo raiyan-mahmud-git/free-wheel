@@ -1,5 +1,5 @@
 import { clamp } from '../core/math.js';
-import { findNearestRoad } from '../world/roads.js';
+import { findNearestRoad, getRoadHeadingYaw } from '../world/roads.js';
 import { SEA_LEVEL, sampleHeight } from '../world/terrain.js';
 import { TIME_PRESETS, timeState, state } from '../core/state.js';
 import { audio } from '../audio/audio.js';
@@ -57,6 +57,8 @@ export function initMenus({ canvas, ensureChunks }) {
   function teleportTo(tx, tz, label = null) {
     const y = sampleHeight(tx, tz);
     state.x = tx; state.z = tz; state.y = Math.max(y, SEA_LEVEL - 0.1);
+    const road = findNearestRoad(tx, tz);
+    state.yaw = getRoadHeadingYaw(road.x, road.z);
     state.speed = 0; state.vy = 0; state.grounded = true; state.lean = 0;
     state.lookYaw = 0; state.lookPitch = -0.05;
     ensureChunks();

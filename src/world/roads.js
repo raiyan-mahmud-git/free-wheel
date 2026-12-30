@@ -72,3 +72,13 @@ export function getRoadPropYaw(x, z) {
   const n = getRoadNormal(x, z);
   return Math.atan2(n.z, n.x);
 }
+
+// Rider heading (where forward is (-sin(yaw), -cos(yaw))) aligned along the
+// road tangent at (x, z), biased to face roughly north (-Z).
+export function getRoadHeadingYaw(x, z) {
+  const n = getRoadNormal(x, z);
+  let tx = -n.z;
+  let tz = n.x;
+  if (tz > 0) { tx = -tx; tz = -tz; }
+  return Math.atan2(-tx, -tz);
+}

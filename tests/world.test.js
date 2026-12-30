@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mulberry32 } from '../src/core/math.js';
-import { getRoadCoords, getRoadNormal, getRoadPropYaw, findNearestRoad } from '../src/world/roads.js';
+import { getRoadCoords, getRoadNormal, getRoadPropYaw, getRoadHeadingYaw, findNearestRoad } from '../src/world/roads.js';
 import { SURF, getBiomeWeights, getBiomeName, sampleWorld, sampleHeight } from '../src/world/terrain.js';
 import { RAMP_SPEC, evaluateRamp } from '../src/game/ramp.js';
 
@@ -103,11 +103,15 @@ test('gate and rail yaw align within 3 degrees of road normal and tangent on 50 
     const dAlongNormal = Math.abs(c0.isNS ? (c2.wx - c0.wx) : (c2.wz - c0.wz));
     const railErrDeg = Math.atan2(dAlongTangent, dAlongNormal) * (180 / Math.PI);
     const gateErrDeg = Math.acos(Math.min(1, Math.abs(gx * n.x + gz * n.z))) * (180 / Math.PI);
+    const headYaw = getRoadHeadingYaw(p.x, p.z);
+    const hfx = -Math.sin(headYaw), hfz = -Math.cos(headYaw);
+    const headErrDeg = Math.acos(Math.min(1, Math.abs(hfx * rx + hfz * rz))) * (180 / Math.PI);
 
     maxGateErr = Math.max(maxGateErr, gateErrDeg);
     maxRailErr = Math.max(maxRailErr, railErrDeg);
     assert.ok(gateErrDeg < 3.0, `Gate misaligned by ${gateErrDeg.toFixed(2)} deg at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`);
     assert.ok(railErrDeg < 3.0, `Rail misaligned by ${railErrDeg.toFixed(2)} deg at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`);
+    assert.ok(headErrDeg < 3.0, `Heading misaligned by ${headErrDeg.toFixed(2)} deg at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`);
   }
   assert.equal(checked, 50);
 });
