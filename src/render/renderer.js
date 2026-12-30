@@ -197,30 +197,30 @@ export function createRenderer(gl, canvas, state) {
       gl.uniform3fv(progInst.u.uLightPos, lightPos);
       gl.uniform3fv(progInst.u.uLightDir, lightDir);
       gl.uniform1f(progInst.u.uTime, tSec);
+      gl.uniform1f(progInst.u.uSpinZ, 0.0);
 
       for (const k of Object.keys(batch)) {
         drawInstancedBatch(k, batch[k], atm, vpMat, camPos, lightPos, lightDir, tSec);
       }
 
-      // Rotating Windmill Sails
-      for (const m of activeMills) {
-        const mm = Mat4.create();
-        Mat4.translate(mm, mm, m.x + Math.sin(m.yaw)*1.5*m.s, m.y, m.z + Math.cos(m.yaw)*1.5*m.s);
-        Mat4.rotateY(mm, mm, m.yaw);
-        Mat4.rotateZ(mm, mm, tSec * 0.52);
-        // Draw via bike shader quickly (single draw!)
-        const mvpM = Mat4.create();
-        Mat4.multiply(mvpM, vpMat, mm);
-        gl.useProgram(progBike.prog);
-        gl.uniformMatrix4fv(progBike.u.uMVP, false, mvpM);
-        gl.uniformMatrix4fv(progBike.u.uModel, false, mm);
-        gl.uniform3fv(progBike.u.uSunDir, atm.sunDir);
-        gl.uniform3fv(progBike.u.uSunColor, atm.sunColor);
-        gl.uniform3fv(progBike.u.uAmbient, atm.ambient);
-        gl.uniform1f(progBike.u.uUseTex, 0.0);
-        gl.uniform1f(progBike.u.uNight, atm.nightAmt);
-        gl.bindVertexArray(PROP_MESH.windmillBlades.vao);
-        gl.drawElements(gl.TRIANGLES, PROP_MESH.windmillBlades.count, gl.UNSIGNED_INT, 0);
+      // Rotating Windmill Sails (drawn with world-prop shader so lighting, fog, and yaw match tower)
+      if (activeMills.length) {
+        const sailList = [];
+        for (const m of activeMills) {
+          // Match instVS local +Z -> (-sin(yaw), 0, cos(yaw))
+          sailList.push({
+            x: m.x - Math.sin(m.yaw) * 1.5 * m.s,
+            y: m.y,
+            z: m.z + Math.cos(m.yaw) * 1.5 * m.s,
+            s: m.s,
+            yaw: m.yaw,
+            sway: 0,
+            tint: [1, 1, 1],
+          });
+        }
+        gl.uniform1f(progInst.u.uSpinZ, tSec * 0.52);
+        drawInstancedBatch('windmillBlades', sailList, atm, vpMat, camPos, lightPos, lightDir, tSec);
+        gl.uniform1f(progInst.u.uSpinZ, 0.0);
       }
 
       // ---------- PASS 4: TRANSLUCENT ANIMATED WATER ----------
