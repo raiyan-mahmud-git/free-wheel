@@ -1,0 +1,65 @@
+import { state } from './core/state.js';
+import { initInput, isDragging } from './core/input.js';
+import { initGL } from './render/gl.js';
+import { createRenderer } from './render/renderer.js';
+import { ensureImmediateChunks, updateChunkStreaming } from './world/chunks.js';
+import { stepPhysics } from './game/physics.js';
+import { updateHUD } from './ui/hud.js';
+import { initMenus } from './ui/menus.js';
+
+const { canvas, gl } = initGL('glcanvas', 'fallback');
+const fxCanvas = document.getElementById('fxcanvas');
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+  const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    fxCanvas.width = window.innerWidth;
+    fxCanvas.height = window.innerHeight;
+    gl.viewport(0, 0, w, h);
+  }
+}
+window.addEventListener('resize', resize);
+resize();
+
+const actions = initMenus({
+  canvas,
+  ensureChunks: () => ensureImmediateChunks(gl, state.x, state.z),
+});
+
+initInput(canvas, actions);
+
+// Pre-build initial valley chunks right before first frame!
+ensureImmediateChunks(gl, state.x, state.z);
+const renderScene = createRenderer(gl, canvas, state);
+
+let lastTime = performance.now();
+let accum = 0;
+
+function render(now) {
+  requestAnimationFrame(render);
+  const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  const tSec = now * 0.001;
+
+  // Fixed-step physics accumulator
+  const fixedDt = 1 / 60;
+  accum += rawDt;
+  while (accum >= fixedDt) {
+    stepPhysics(fixedDt, {
+      isDragging,
+      isPointerLocked: () => document.pointerLockElement === canvas,
+      showToast: actions.showToast,
+    });
+    accum -= fixedDt;
+  }
+
+  updateChunkStreaming(gl, state.x, state.z);
+  renderScene(now, tSec);
+  updateHUD(now);
+}
+
+requestAnimationFrame(render);
