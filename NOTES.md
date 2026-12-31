@@ -21,8 +21,14 @@
 
 ### In-Browser 2-Minute Riding Test Status
 
-- **Not checked automatically:** The built-in browser subagent hit `RESOURCE_EXHAUSTED (code 429)` (quota exhausted) when attempting the automated Step 3 baseline run. Per project rules, no unverified FPS numbers are claimed.
-- **Manual test needed:** Ride at full speed along a paved road for 2 minutes with `F3` open on the test machine above, verify no frame stays over `33 ms` after initial loading, verify opening `M` (map) never freezes input, and record the measured `FPS` and `Worst (2s)` values here.
+- **Approved by owner (2026-12-31)** and merged into `main`.
+- **Automated run:** The built-in browser subagent hit `RESOURCE_EXHAUSTED (code 429)` (quota exhausted), so no automated FPS numbers were captured.
+- **Manual FPS / worst frame time readings:** None pasted yet — record `FPS`, `Worst (2s)`, and `Qual` from a 2-minute fast road ride here when available.
+
+### Invisible Collider Fix During Review (`44d4497`)
+
+- Found that `propDensity < 1.0` (`Low`/`Med`) and `LOD 1` hid `pine`, `broadleaf`, and `rock` meshes while still emitting their `colliders`.
+- Fixed in `src/world/chunkData.js` so only non-colliding decorative `tuft` props are thinned by quality/LOD; all collidable props, gameplay objects (`gates`, `ramps`, `windmills`), and `colliders` are identical across every preset and LOD (verified by `tests/perf.test.js`).
 
 ## Step 1: Baseline Performance (2026-12-30) — UNRELIABLE
 
