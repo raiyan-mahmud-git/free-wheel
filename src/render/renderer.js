@@ -1,4 +1,5 @@
 import { DEG, clamp, lerp, Mat4 } from '../core/math.js';
+import { extractFrustumPlanes, isAABBInFrustum } from '../core/frustum.js';
 import { prevState, interpolatePose } from '../core/state.js';
 import { sampleHeight } from '../world/terrain.js';
 import { LANDMARKS } from '../world/landmarks.js';
@@ -47,6 +48,7 @@ export function createRenderer(gl, canvas, state) {
   const sailTint = new Float32Array([1, 1, 1]);
   const visibleChunks = [];
   const visibleDists = [];
+  const frustumPlanes = new Float32Array(24);
 
   const projMat = Mat4.create();
   const viewMat = Mat4.create();
@@ -176,20 +178,24 @@ export function createRenderer(gl, canvas, state) {
       gl.uniform3fv(progTerrain.u.uLightDir, lightDir);
       gl.uniform1f(progTerrain.u.uTime, tSec);
 
-      // Gather visible chunks (terrain LOD + stitch mask + water + windmills)
+      // Gather visible chunks using real AABB frustum culling
       visibleChunks.length = 0;
       visibleDists.length = 0;
       waterChunks.length = 0;
       activeMills.length = 0;
-      const fwdXZx = lookDir[0], fwdXZz = lookDir[2];
+      extractFrustumPlanes(vpMat, frustumPlanes);
       const sharedIBs = getSharedTerrainIBs();
 
       for (const ch of chunks.values()) {
-        // Behind-camera cull (replaced with real AABB frustum cull in next commit)
+        // Pad AABB vertically for tall trees/windmills/waves so props never pop at edges
+        const minY = ch.waterVAO ? Math.min(ch.minY, -0.5) : ch.minY - 1;
+        const maxY = ch.maxY + (ch.windmills.length ? 18 : 10);
+        if (!isAABBInFrustum(frustumPlanes, ch.ox - 2, minY, ch.oz - 2, ch.ox + CHUNK_SIZE + 2, maxY, ch.oz + CHUNK_SIZE + 2)) {
+          continue;
+        }
         const cx = ch.ox + CHUNK_SIZE * 0.5 - camPos[0];
         const cz = ch.oz + CHUNK_SIZE * 0.5 - camPos[2];
         const dist = Math.hypot(cx, cz);
-        if (dist > CHUNK_SIZE * 1.4 && (cx * fwdXZx + cz * fwdXZz) < -CHUNK_SIZE * 0.75) continue;
 
         gl.bindVertexArray(ch.vao);
         if (ch.lod === 0) {
