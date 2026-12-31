@@ -198,3 +198,50 @@ test('auto quality controller steps down under sustained high frame time', () =>
   q.setMode('high');
   assert.equal(q.getEffectiveKey(), 'high');
 });
+
+test('quality presets and LOD keep colliders, gameplay objects, and prop positions identical', () => {
+  // Sample chunks covering spawn gate (-0,-1), ramp (-1,-2), windmill (-3,-2), bridge (3,-4), and open forest
+  const coords = [[0, -1], [-1, -2], [-3, -2], [3, -4], [1, 1]];
+  const solidProps = ['pine', 'broadleaf', 'rock', 'cottage', 'windmill', 'post', 'rail', 'gate', 'ramp', 'cairn'];
+
+  for (const [cx, cz] of coords) {
+    const high = generateChunkData(cx, cz, 0, 1.0);
+    const variants = [
+      generateChunkData(cx, cz, 0, 0.75), // Medium
+      generateChunkData(cx, cz, 0, 0.5),  // Low
+      generateChunkData(cx, cz, 1, 1.0),  // High LOD 1
+      generateChunkData(cx, cz, 1, 0.5),  // Low LOD 1
+    ];
+
+    for (const v of variants) {
+      assert.deepEqual(v.colliders, high.colliders, `colliders differ at (${cx},${cz}) lod=${v.lod} d=${v.propDensity}`);
+      assert.deepEqual(v.gates, high.gates, `gates differ at (${cx},${cz}) lod=${v.lod} d=${v.propDensity}`);
+      assert.deepEqual(v.ramps, high.ramps, `ramps differ at (${cx},${cz}) lod=${v.lod} d=${v.propDensity}`);
+      assert.deepEqual(v.windmills, high.windmills, `windmills differ at (${cx},${cz}) lod=${v.lod} d=${v.propDensity}`);
+
+      // Every collidable/structural prop must match identically (no invisible colliders!)
+      for (const k of solidProps) {
+        assert.deepEqual(
+          v.propArrays[k],
+          high.propArrays[k],
+          `prop ${k} differs at (${cx},${cz}) lod=${v.lod} d=${v.propDensity}`
+        );
+      }
+
+      // Decorative tufts may be thinned/omitted, but every tuft that remains must match a High tuft exactly
+      if (v.lod === 1) {
+        assert.equal(v.propArrays.tuft, undefined, `LOD 1 should omit tufts at (${cx},${cz})`);
+      } else if (v.propArrays.tuft && high.propArrays.tuft) {
+        const hiTufts = new Set();
+        for (let i = 0; i < high.propArrays.tuft.length; i += INSTANCE_STRIDE_FLOATS) {
+          hiTufts.add(Array.from(high.propArrays.tuft.subarray(i, i + INSTANCE_STRIDE_FLOATS)).join(','));
+        }
+        assert.ok(v.propArrays.tuft.length <= high.propArrays.tuft.length);
+        for (let i = 0; i < v.propArrays.tuft.length; i += INSTANCE_STRIDE_FLOATS) {
+          const sig = Array.from(v.propArrays.tuft.subarray(i, i + INSTANCE_STRIDE_FLOATS)).join(',');
+          assert.ok(hiTufts.has(sig), `Remaining tuft shifted at (${cx},${cz}) d=${v.propDensity}`);
+        }
+      }
+    }
+  }
+});

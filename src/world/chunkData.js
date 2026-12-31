@@ -254,7 +254,7 @@ export function generateChunkData(cx, cz, lod = 0, propDensity = 1.0) {
   const ramps = [];
   const windmills = [];
 
-  const keepPropFactor = clamp(propDensity, 0.25, 1.0) * (lod === 0 ? 1.0 : 0.72);
+  const tuftDensity = lod === 0 ? clamp(propDensity, 0, 1.0) : 0;
   const density = 32;
   for (let i = 0; i < density; i++) {
     const px = ox + rng() * CHUNK_SIZE;
@@ -266,16 +266,14 @@ export function generateChunkData(cx, cz, lod = 0, propDensity = 1.0) {
     const b = getBiomeWeights(px, pz);
     const roll = rng();
 
-    // Preserve deterministic RNG consumption while thinning props for lower density / LOD 1
-    const keepRoll = (keepPropFactor >= 0.999) ? 0 : (i / density);
-
+    // Only purely decorative non-colliding grass tufts are thinned by quality/LOD.
+    // All collidable props (trees, rocks, cottages, windmills) and gameplay objects
+    // (gates, ramps) stay identical across every preset so there are no invisible colliders.
     if (s.h > 55) {
       if (roll < 0.25) {
         const sc = 1.0 + rng() * 1.9;
         const yaw = rng() * TAU;
-        if (keepRoll < keepPropFactor) {
-          props.rock.push({ x: px, y: s.h - 0.15, z: pz, s: sc, yaw, sway: 0, tint: [0.95, 0.98, 1.02] });
-        }
+        props.rock.push({ x: px, y: s.h - 0.15, z: pz, s: sc, yaw, sway: 0, tint: [0.95, 0.98, 1.02] });
         colliders.push({ x: px, z: pz, r: 0.95 * sc });
       }
       continue;
@@ -287,9 +285,7 @@ export function generateChunkData(cx, cz, lod = 0, propDensity = 1.0) {
         const sc = 0.82 + rng() * 1.05;
         const t = 0.85 + rng() * 0.3;
         const yaw = rng() * TAU;
-        if (keepRoll < keepPropFactor) {
-          props.pine.push({ x: px, y: s.h, z: pz, s: sc, yaw, sway: 0.045, tint: [t * 0.92, t * 1.02, t * 0.92] });
-        }
+        props.pine.push({ x: px, y: s.h, z: pz, s: sc, yaw, sway: 0.045, tint: [t * 0.92, t * 1.02, t * 0.92] });
         colliders.push({ x: px, z: pz, r: 0.55 * sc });
       } else {
         const sc = 0.8 + rng() * 0.85;
@@ -301,24 +297,20 @@ export function generateChunkData(cx, cz, lod = 0, propDensity = 1.0) {
           tint = [g, g * 1.04, g * 0.88];
         }
         const yaw = rng() * TAU;
-        if (keepRoll < keepPropFactor) {
-          props.broadleaf.push({ x: px, y: s.h, z: pz, s: sc, yaw, sway: 0.075, tint });
-        }
+        props.broadleaf.push({ x: px, y: s.h, z: pz, s: sc, yaw, sway: 0.075, tint });
         colliders.push({ x: px, z: pz, r: 0.6 * sc });
       }
     } else if (roll < 0.52) {
       const sc = 0.75 + rng() * 1.45;
       const g = 0.88 + rng() * 0.24;
       const yaw = rng() * TAU;
-      if (keepRoll < keepPropFactor) {
-        props.rock.push({ x: px, y: s.h - 0.1, z: pz, s: sc, yaw, sway: 0, tint: [g, g, g * 0.98] });
-      }
+      props.rock.push({ x: px, y: s.h - 0.1, z: pz, s: sc, yaw, sway: 0, tint: [g, g, g * 0.98] });
       colliders.push({ x: px, z: pz, r: 0.9 * sc });
     } else if (roll < 0.94 && s.h > 2.2 && s.h < 42) {
       const sc = 0.75 + rng() * 0.65;
       const tint = rng() < 0.35 ? [1.12, 1.06, 0.92] : [0.95, 1.04, 0.9];
       const yaw = rng() * TAU;
-      if (lod === 0 && keepRoll < keepPropFactor) {
+      if (tuftDensity >= 0.999 || (i / density) < tuftDensity) {
         props.tuft.push({ x: px, y: s.h, z: pz, s: sc, yaw, sway: 0.12, tint });
       }
     }
