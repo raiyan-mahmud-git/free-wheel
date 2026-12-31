@@ -1,5 +1,35 @@
 # FREEWHEEL — Notes & Baselines
 
+## Step 3: Performance Optimizations & Measurements (2026-12-31)
+
+**Test machine:**
+- CPU: 12th Gen Intel(R) Core(TM) i5-12450HX
+- GPU: NVIDIA GeForce RTX 3050 6GB Laptop GPU / Intel(R) UHD Graphics
+- RAM: 15.7 GB
+
+### CPU Benchmarks (Node v26.15.1) — Before vs After (Main Thread Work)
+
+| Operation | Step 2 (Main Thread) | Step 3 (Main Thread) | Off-Thread (Worker) |
+|---|---:|---:|---:|
+| World map `260×260` | 57.6 ms blocking | **0 ms** (async + cached) | 51.5 ms |
+| Minimap tile update | 5.7 ms (`96×96` every 8 m) | **0 ms** (cached tile draw) | 3.26 ms (`64×64` per 256 m tile) |
+| Chunk terrain+normals (`18×18`, LOD 0) | 1.57 ms | **0 ms** (GPU upload only) | 7.19 ms (incl. props) |
+| Chunk terrain+normals (`6×6`, LOD 1) | N/A | **0 ms** (GPU upload only) | 0.56 ms (incl. props) |
+| Terrain triangles per chunk | 648 (all chunks) | 648 (LOD 0) / **72 (LOD 1, 9× fewer)** | — |
+| Prop instance uploads per frame | All visible props (`DYNAMIC_DRAW`) | **0** (static per-chunk `STATIC_DRAW`) | — |
+| `Mat4` temp allocations per frame | `new Float32Array(16)` per op | **0** (shared scratch buffers) | — |
+
+### In-Browser 2-Minute Riding Test Status
+
+- **Approved by owner (2026-12-31)** and merged into `main`.
+- **Automated run:** The built-in browser subagent hit `RESOURCE_EXHAUSTED (code 429)` (quota exhausted), so no automated FPS numbers were captured.
+- **Manual FPS / worst frame time readings:** None pasted yet — record `FPS`, `Worst (2s)`, and `Qual` from a 2-minute fast road ride here when available.
+
+### Invisible Collider Fix During Review (`44d4497`)
+
+- Found that `propDensity < 1.0` (`Low`/`Med`) and `LOD 1` hid `pine`, `broadleaf`, and `rock` meshes while still emitting their `colliders`.
+- Fixed in `src/world/chunkData.js` so only non-colliding decorative `tuft` props are thinned by quality/LOD; all collidable props, gameplay objects (`gates`, `ramps`, `windmills`), and `colliders` are identical across every preset and LOD (verified by `tests/perf.test.js`).
+
 ## Step 1: Baseline Performance (2026-12-30) — UNRELIABLE
 
 > **WARNING: Unreliable baseline.** During this automated 60-second run, the rider left the road and became stuck in Shallow Water against a bank (~0.2 km/h for part of the run), so chunk streaming churn was much lower than real riding. **Must be re-measured while riding fast on a paved road before Step 3.**

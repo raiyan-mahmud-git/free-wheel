@@ -1,3 +1,4 @@
+import { TAU, lerp, wrapAngle } from './math.js';
 import { SURF, sampleHeight } from '../world/terrain.js';
 
 export const TIME_PRESETS = [
@@ -52,3 +53,59 @@ export const state = {
   helpOpen: false,
   pointerLocked: false,
 };
+
+// Snapshot of the previous fixed physics step for smooth rendering on any refresh rate
+export const prevState = {
+  x: state.x,
+  y: state.y,
+  z: state.z,
+  speed: state.speed,
+  yaw: state.yaw,
+  steer: state.steer,
+  lean: state.lean,
+  lookYaw: state.lookYaw,
+  lookPitch: state.lookPitch,
+  tuck: state.tuck,
+  forkComp: state.forkComp,
+  brake: state.brake,
+  wheelRot: state.wheelRot,
+  pedalPhase: state.pedalPhase,
+};
+
+export function capturePrevState(s = state, out = prevState) {
+  out.x = s.x;
+  out.y = s.y;
+  out.z = s.z;
+  out.speed = s.speed;
+  out.yaw = s.yaw;
+  out.steer = s.steer;
+  out.lean = s.lean;
+  out.lookYaw = s.lookYaw;
+  out.lookPitch = s.lookPitch;
+  out.tuck = s.tuck;
+  out.forkComp = s.forkComp;
+  out.brake = s.brake;
+  out.wheelRot = s.wheelRot;
+  out.pedalPhase = s.pedalPhase;
+  return out;
+}
+
+export function interpolatePose(prev, curr, alpha, out) {
+  const t = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
+  out.x = lerp(prev.x, curr.x, t);
+  out.y = lerp(prev.y, curr.y, t);
+  out.z = lerp(prev.z, curr.z, t);
+  out.speed = lerp(prev.speed, curr.speed, t);
+  out.yaw = wrapAngle(prev.yaw + wrapAngle(curr.yaw - prev.yaw) * t);
+  out.steer = lerp(prev.steer, curr.steer, t);
+  out.lean = lerp(prev.lean, curr.lean, t);
+  out.lookYaw = lerp(prev.lookYaw, curr.lookYaw, t);
+  out.lookPitch = lerp(prev.lookPitch, curr.lookPitch, t);
+  out.tuck = lerp(prev.tuck, curr.tuck, t);
+  out.forkComp = lerp(prev.forkComp, curr.forkComp, t);
+  out.brake = lerp(prev.brake, curr.brake, t);
+  const dWheel = ((curr.wheelRot - prev.wheelRot + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  out.wheelRot = prev.wheelRot + dWheel * t;
+  out.pedalPhase = lerp(prev.pedalPhase, curr.pedalPhase, t);
+  return out;
+}

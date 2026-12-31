@@ -1,7 +1,7 @@
 import { clamp } from '../core/math.js';
 import { findNearestRoad, getRoadHeadingYaw } from '../world/roads.js';
 import { SEA_LEVEL, sampleHeight } from '../world/terrain.js';
-import { TIME_PRESETS, timeState, state } from '../core/state.js';
+import { TIME_PRESETS, timeState, state, capturePrevState } from '../core/state.js';
 import { audio } from '../audio/audio.js';
 import { showToast, setHint } from './hud.js';
 import { renderWorldMap, updateMapStats, initWorldMap } from './worldmap.js';
@@ -61,6 +61,7 @@ export function initMenus({ canvas, ensureChunks }) {
     state.yaw = getRoadHeadingYaw(road.x, road.z);
     state.speed = 0; state.vy = 0; state.grounded = true; state.lean = 0;
     state.lookYaw = 0; state.lookPitch = -0.05;
+    capturePrevState(state);
     ensureChunks();
     if (label) showToast(label, 'Fast Travel');
   }

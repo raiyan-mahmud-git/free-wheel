@@ -1,58 +1,97 @@
 import { TAU } from '../core/math.js';
-import { SEA_LEVEL, SURF, sampleWorld } from '../world/terrain.js';
 import { LANDMARKS } from '../world/landmarks.js';
 import { state } from '../core/state.js';
+import {
+  MINIMAP_TILE_WORLD,
+  MINIMAP_TILE_RES,
+  terrainMapColor,
+  generateMinimapTilePixels,
+} from '../world/mapData.js';
+import { isWorkerAvailable, requestMinimapTile } from '../world/workerClient.js';
+
+export { terrainMapColor };
 
 const miniCanvas = document.getElementById('minimap-canvas');
 const miniCtx = miniCanvas.getContext('2d');
 
-// Pre-allocated offscreen terrain cache for snappy minimap
-const miniTile = document.createElement('canvas');
-miniTile.width = 96;
-miniTile.height = 96;
-const miniTileCtx = miniTile.getContext('2d');
-let lastMiniCenter = { x: 99999, z: 99999 };
+const MAX_TILE_CACHE = 48;
+const tileCache = new Map();
+const inFlight = new Set();
 
-export function terrainMapColor(x, z) {
-  const s = sampleWorld(x, z);
-  if (s.surf === SURF.BRIDGE) return [178, 126, 74];
-  if (s.surf === SURF.ASPHALT) return [226, 224, 214];
-  if (s.surf === SURF.GRAVEL) return [184, 150, 108];
-  if (s.rawH < SEA_LEVEL - 0.1) return [36, 98, 128];
-  if (s.h < SEA_LEVEL + 2.0) return [196, 178, 128];
-  if (s.h > 56) return [220, 232, 240];
-  if (s.h > 34) return [72, 104, 72];
-  return [88, 134, 74];
+function tileKey(tx, tz) {
+  return `${tx},${tz}`;
 }
 
-export function renderMinimap(now) {
-  const range = 185;
-  if (Math.hypot(state.x - lastMiniCenter.x, state.z - lastMiniCenter.z) > 8) {
-    lastMiniCenter = { x: state.x, z: state.z };
-    const img = miniTileCtx.createImageData(96, 96);
-    const d = img.data;
-    for (let py = 0; py < 96; py++) {
-      const wz = state.z + ((py / 96) - 0.5) * range * 2;
-      for (let px = 0; px < 96; px++) {
-        const wx = state.x + ((px / 96) - 0.5) * range * 2;
-        const [r, g, b] = terrainMapColor(wx, wz);
-        const i = (py * 96 + px) * 4;
-        d[i] = r; d[i+1] = g; d[i+2] = b; d[i+3] = 255;
-      }
-    }
-    miniTileCtx.putImageData(img, 0, 0);
+function storeTileCanvas(key, pixels, res) {
+  const off = document.createElement('canvas');
+  off.width = res;
+  off.height = res;
+  const oc = off.getContext('2d');
+  oc.putImageData(new ImageData(pixels, res, res), 0, 0);
+  if (tileCache.has(key)) tileCache.delete(key);
+  tileCache.set(key, off);
+  if (tileCache.size > MAX_TILE_CACHE) {
+    const oldest = tileCache.keys().next().value;
+    tileCache.delete(oldest);
+  }
+  return off;
+}
+
+function ensureTile(tx, tz) {
+  const k = tileKey(tx, tz);
+  const existing = tileCache.get(k);
+  if (existing) return existing;
+  if (inFlight.has(k)) return null;
+
+  if (isWorkerAvailable()) {
+    inFlight.add(k);
+    requestMinimapTile(tx, tz, MINIMAP_TILE_RES, MINIMAP_TILE_WORLD)
+      .then(res => {
+        inFlight.delete(k);
+        storeTileCanvas(k, res.pixels, res.res);
+      })
+      .catch(() => {
+        inFlight.delete(k);
+        const pixels = generateMinimapTilePixels(tx, tz, MINIMAP_TILE_RES, MINIMAP_TILE_WORLD);
+        storeTileCanvas(k, pixels, MINIMAP_TILE_RES);
+      });
+    return null;
   }
 
+  const pixels = generateMinimapTilePixels(tx, tz, MINIMAP_TILE_RES, MINIMAP_TILE_WORLD);
+  return storeTileCanvas(k, pixels, MINIMAP_TILE_RES);
+}
+
+export function renderMinimap() {
+  const range = 185;
+  const cover = range * 1.45; // covers rotated corners inside circular mask
   const c = miniCtx;
-  const W = miniCanvas.width, H = miniCanvas.height;
+  const W = miniCanvas.width;
+  const H = miniCanvas.height;
+  const scale = W / (range * 2);
+
   c.clearRect(0, 0, W, H);
   c.save();
-  c.translate(W/2, H/2);
+  c.translate(W / 2, H / 2);
   // Heading-up rotation so roads align directly with the rider's view!
   c.rotate(state.yaw);
-  const dx = (lastMiniCenter.x - state.x) / (range * 2) * W;
-  const dz = (lastMiniCenter.z - state.z) / (range * 2) * H;
-  c.drawImage(miniTile, -W/2 + dx, -H/2 + dz, W, H);
+
+  const minTX = Math.floor((state.x - cover) / MINIMAP_TILE_WORLD);
+  const maxTX = Math.floor((state.x + cover) / MINIMAP_TILE_WORLD);
+  const minTZ = Math.floor((state.z - cover) / MINIMAP_TILE_WORLD);
+  const maxTZ = Math.floor((state.z + cover) / MINIMAP_TILE_WORLD);
+  const drawSize = MINIMAP_TILE_WORLD * scale + 0.75;
+
+  c.imageSmoothingEnabled = true;
+  for (let tz = minTZ; tz <= maxTZ; tz++) {
+    for (let tx = minTX; tx <= maxTX; tx++) {
+      const tile = ensureTile(tx, tz);
+      if (!tile) continue;
+      const dx = (tx * MINIMAP_TILE_WORLD - state.x) * scale;
+      const dz = (tz * MINIMAP_TILE_WORLD - state.z) * scale;
+      c.drawImage(tile, dx, dz, drawSize, drawSize);
+    }
+  }
 
   // Landmarks pins on minimap
   for (const lm of LANDMARKS) {
@@ -69,7 +108,7 @@ export function renderMinimap(now) {
 
   // Player directional arrow
   c.save();
-  c.translate(W/2, H/2);
+  c.translate(W / 2, H / 2);
   c.fillStyle = '#ffffff';
   c.strokeStyle = '#0f172a';
   c.lineWidth = 2.5;
