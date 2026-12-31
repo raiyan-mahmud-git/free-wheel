@@ -1,4 +1,4 @@
-import { state } from './core/state.js';
+import { state, capturePrevState } from './core/state.js';
 import { initInput, isDragging } from './core/input.js';
 import { initGL } from './render/gl.js';
 import { createRenderer } from './render/renderer.js';
@@ -52,10 +52,11 @@ function render(now) {
   lastTime = now;
   const tSec = now * 0.001;
 
-  // Fixed-step physics accumulator
+  // Fixed-step physics accumulator with previous-state capture for interpolation
   const fixedDt = 1 / 60;
   accum += rawDt;
   while (accum >= fixedDt) {
+    capturePrevState(state);
     stepPhysics(fixedDt, {
       isDragging,
       isPointerLocked: () => document.pointerLockElement === canvas,
@@ -64,8 +65,9 @@ function render(now) {
     accum -= fixedDt;
   }
 
+  const alpha = accum / fixedDt;
   updateChunkStreaming(gl, state.x, state.z);
-  renderScene(now, tSec);
+  renderScene(now, tSec, alpha);
   updateHUD(now);
   recordFrameAndUpdateDebug(now, frameMs);
 }

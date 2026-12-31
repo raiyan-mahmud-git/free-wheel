@@ -1,4 +1,5 @@
 import { DEG, clamp, lerp, Mat4 } from '../core/math.js';
+import { prevState, interpolatePose } from '../core/state.js';
 import { sampleHeight } from '../world/terrain.js';
 import { LANDMARKS } from '../world/landmarks.js';
 import { CHUNK_SIZE, chunks } from '../world/chunks.js';
@@ -72,45 +73,77 @@ export function createRenderer(gl, canvas, state) {
   const bikeProj = Mat4.create();
   const bikeModel = Mat4.create();
   const bikeMVP = Mat4.create();
+  const leverM = Mat4.create();
+  const forkM = Mat4.create();
+  const wheelM = Mat4.create();
+  const gpsM = Mat4.create();
+  const camPos = [0, 0, 0];
+  const lookDir = [0, 0, -1];
+  const lookTarget = [0, 0, 0];
+  const upVec = [0, 1, 0];
+  const lightPos = [0, 0, 0];
+  const lightDir = [0, -0.22, -1];
+  const renderPose = {
+    x: state.x, y: state.y, z: state.z, speed: state.speed, yaw: state.yaw,
+    steer: state.steer, lean: state.lean, lookYaw: state.lookYaw, lookPitch: state.lookPitch,
+    tuck: state.tuck, forkComp: state.forkComp, brake: state.brake,
+    wheelRot: state.wheelRot, pedalPhase: state.pedalPhase,
+  };
+  const waterChunks = [];
+  const activeMills = [];
 
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.CULL_FACE);
   gl.cullFace(gl.BACK);
 
-  return function renderScene(now, tSec) {
+  return function renderScene(now, tSec, alpha = 1) {
+      interpolatePose(prevState, state, alpha, renderPose);
       const atm = getAtmosphere(state.timeOfDay);
       const aspect = canvas.width / Math.max(1, canvas.height);
 
       // Dynamic FOV punch with velocity + aero tuck
-      const speedNorm = clamp(Math.max(0, state.speed) / 24, 0, 1);
-      const fovDeg = state.started ? (62 + speedNorm * 16 + state.tuck * 5) : 56;
+      const speedNorm = clamp(Math.max(0, renderPose.speed) / 24, 0, 1);
+      const fovDeg = state.started ? (62 + speedNorm * 16 + renderPose.tuck * 5) : 56;
       Mat4.perspective(projMat, fovDeg * DEG, aspect, 0.12, 1100.0);
 
       // Camera position & orientation (live slow orbit on title screen!)
-      let camPos, lookDir, headRoll = 0, rollYaw = 0;
+      let headRoll = 0, rollYaw = 0;
       if (!state.started) {
         const orbit = Math.sin(tSec * 0.14) * 0.24;
         const baseY = sampleHeight(0, 0);
-        camPos = [Math.sin(tSec * 0.14) * 0.8, baseY + 1.56, 2.2];
-        lookDir = [Math.sin(orbit), -0.09, -Math.cos(orbit)];
+        camPos[0] = Math.sin(tSec * 0.14) * 0.8;
+        camPos[1] = baseY + 1.56;
+        camPos[2] = 2.2;
+        lookDir[0] = Math.sin(orbit);
+        lookDir[1] = -0.09;
+        lookDir[2] = -Math.cos(orbit);
       } else {
         // Tactile out-of-saddle pedal bob + road vibration + aero tuck lowering
-        const bobAmp = state.grounded ? clamp(Math.abs(state.speed) / 10, 0, 1) * (state.sprint ? 0.048 : 0.020) : 0;
-        const bobY = Math.sin(state.pedalPhase * 2) * bobAmp + state.forkComp * 0.55;
-        const bobX = Math.sin(state.pedalPhase) * bobAmp * 0.85;
-        const eyeH = lerp(1.56, 1.32, state.tuck);
-        const rx = Math.cos(state.yaw), rz = -Math.sin(state.yaw);
-        camPos = [state.x + rx * bobX, state.y + eyeH + bobY, state.z + rz * bobX];
+        const bobAmp = state.grounded ? clamp(Math.abs(renderPose.speed) / 10, 0, 1) * (state.sprint ? 0.048 : 0.020) : 0;
+        const bobY = Math.sin(renderPose.pedalPhase * 2) * bobAmp + renderPose.forkComp * 0.55;
+        const bobX = Math.sin(renderPose.pedalPhase) * bobAmp * 0.85;
+        const eyeH = lerp(1.56, 1.32, renderPose.tuck);
+        const rx = Math.cos(renderPose.yaw), rz = -Math.sin(renderPose.yaw);
+        camPos[0] = renderPose.x + rx * bobX;
+        camPos[1] = renderPose.y + eyeH + bobY;
+        camPos[2] = renderPose.z + rz * bobX;
 
-        const totYaw = state.yaw + state.lookYaw;
+        const totYaw = renderPose.yaw + renderPose.lookYaw;
         rollYaw = totYaw;
-        const cp = Math.cos(state.lookPitch), sp = Math.sin(state.lookPitch);
-        lookDir = [-Math.sin(totYaw) * cp, sp, -Math.cos(totYaw) * cp];
-        headRoll = state.lean * 0.72 + Math.sin(state.pedalPhase) * (state.sprint ? 0.024 : 0.008);
+        const cp = Math.cos(renderPose.lookPitch), sp = Math.sin(renderPose.lookPitch);
+        lookDir[0] = -Math.sin(totYaw) * cp;
+        lookDir[1] = sp;
+        lookDir[2] = -Math.cos(totYaw) * cp;
+        headRoll = renderPose.lean * 0.72 + Math.sin(renderPose.pedalPhase) * (state.sprint ? 0.024 : 0.008);
       }
 
-      const up = [Math.sin(headRoll) * Math.cos(rollYaw), Math.cos(headRoll), -Math.sin(headRoll) * Math.sin(rollYaw)];
-      Mat4.lookAt(viewMat, camPos, [camPos[0] + lookDir[0], camPos[1] + lookDir[1], camPos[2] + lookDir[2]], up);
+      upVec[0] = Math.sin(headRoll) * Math.cos(rollYaw);
+      upVec[1] = Math.cos(headRoll);
+      upVec[2] = -Math.sin(headRoll) * Math.sin(rollYaw);
+      lookTarget[0] = camPos[0] + lookDir[0];
+      lookTarget[1] = camPos[1] + lookDir[1];
+      lookTarget[2] = camPos[2] + lookDir[2];
+      Mat4.lookAt(viewMat, camPos, lookTarget, upVec);
       Mat4.multiply(vpMat, projMat, viewMat);
 
       // Rotation-only view matrix for sky dome
@@ -119,9 +152,13 @@ export function createRenderer(gl, canvas, state) {
 
       // Dynamic handlebar headlamp origin & beam vector
       const lightOn = state.lightOn && state.started ? 1.0 : 0.0;
-      const fdx = -Math.sin(state.yaw), fdz = -Math.cos(state.yaw);
-      const lightPos = [camPos[0] + fdx * 0.65, camPos[1] - 0.3, camPos[2] + fdz * 0.65];
-      const lightDir = [fdx, -0.22, fdz];
+      const fdx = -Math.sin(renderPose.yaw), fdz = -Math.cos(renderPose.yaw);
+      lightPos[0] = camPos[0] + fdx * 0.65;
+      lightPos[1] = camPos[1] - 0.3;
+      lightPos[2] = camPos[2] + fdz * 0.65;
+      lightDir[0] = fdx;
+      lightDir[1] = -0.22;
+      lightDir[2] = fdz;
 
       gl.clearColor(atm.horizon[0], atm.horizon[1], atm.horizon[2], 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -159,8 +196,8 @@ export function createRenderer(gl, canvas, state) {
 
       // Aggregate visible chunk prop lists & water chunks
       const batch = { pine:[], broadleaf:[], rock:[], cottage:[], windmill:[], post:[], rail:[], tuft:[], gate:[], ramp:[], cairn:[] };
-      const waterChunks = [];
-      const activeMills = [];
+      waterChunks.length = 0;
+      activeMills.length = 0;
       const fwdXZx = lookDir[0], fwdXZz = lookDir[2];
 
       for (const ch of chunks.values()) {
@@ -273,14 +310,14 @@ export function createRenderer(gl, canvas, state) {
         gl.uniform1f(progBike.u.uNight, atm.nightAmt);
 
         // Subtle cockpit sway opposite to free-look so turning your head looks AWAY from the bars naturally!
-        const pedSway = state.sprint ? Math.sin(state.pedalPhase) * 0.075 : Math.sin(state.pedalPhase) * 0.02;
-        const tuckOff = state.tuck * 0.085;
+        const pedSway = state.sprint ? Math.sin(renderPose.pedalPhase) * 0.075 : Math.sin(renderPose.pedalPhase) * 0.02;
+        const tuckOff = renderPose.tuck * 0.085;
         Mat4.identity(bikeModel);
-        Mat4.rotateX(bikeModel, bikeModel, -state.lookPitch * 0.92);
-        Mat4.rotateY(bikeModel, bikeModel, -state.lookYaw * 0.96);
-        Mat4.translate(bikeModel, bikeModel, 0, 0.04 + tuckOff - state.forkComp * 0.35, -0.04 + state.tuck * 0.07);
-        Mat4.rotateZ(bikeModel, bikeModel, pedSway - state.lean * 0.32);
-        Mat4.rotateY(bikeModel, bikeModel, state.steer * 0.42);
+        Mat4.rotateX(bikeModel, bikeModel, -renderPose.lookPitch * 0.92);
+        Mat4.rotateY(bikeModel, bikeModel, -renderPose.lookYaw * 0.96);
+        Mat4.translate(bikeModel, bikeModel, 0, 0.04 + tuckOff - renderPose.forkComp * 0.35, -0.04 + renderPose.tuck * 0.07);
+        Mat4.rotateZ(bikeModel, bikeModel, pedSway - renderPose.lean * 0.32);
+        Mat4.rotateY(bikeModel, bikeModel, renderPose.steer * 0.42);
         Mat4.multiply(bikeMVP, bikeProj, bikeModel);
 
         // Main handlebars, stem, grips, cables, headlamp, bell, GPS body, fork stanchions
@@ -291,8 +328,7 @@ export function createRenderer(gl, canvas, state) {
         gl.drawElements(gl.TRIANGLES, bikeFrameMesh.count, gl.UNSIGNED_INT, 0);
 
         // Articulated brake levers squeezing when braking
-        const leverM = Mat4.create();
-        Mat4.translate(leverM, bikeModel, 0, 0, state.brake * 0.018);
+        Mat4.translate(leverM, bikeModel, 0, 0, renderPose.brake * 0.018);
         Mat4.multiply(bikeMVP, bikeProj, leverM);
         gl.uniformMatrix4fv(progBike.u.uMVP, false, bikeMVP);
         gl.uniformMatrix4fv(progBike.u.uModel, false, leverM);
@@ -300,8 +336,7 @@ export function createRenderer(gl, canvas, state) {
         gl.drawElements(gl.TRIANGLES, bikeLeversMesh.count, gl.UNSIGNED_INT, 0);
 
         // Telescoping fork lowers compressing with terrain bumps & jump landings
-        const forkM = Mat4.create();
-        Mat4.translate(forkM, bikeModel, 0, -state.forkComp * 0.85, state.forkComp * 0.42);
+        Mat4.translate(forkM, bikeModel, 0, -renderPose.forkComp * 0.85, renderPose.forkComp * 0.42);
         Mat4.multiply(bikeMVP, bikeProj, forkM);
         gl.uniformMatrix4fv(progBike.u.uMVP, false, bikeMVP);
         gl.uniformMatrix4fv(progBike.u.uModel, false, forkM);
@@ -309,9 +344,8 @@ export function createRenderer(gl, canvas, state) {
         gl.drawElements(gl.TRIANGLES, bikeForkLowerMesh.count, gl.UNSIGNED_INT, 0);
 
         // Spinning front wheel (knobby tire, rim, disc rotor, radial spokes!)
-        const wheelM = Mat4.create();
         Mat4.translate(wheelM, forkM, 0, -0.92, -0.69);
-        Mat4.rotateX(wheelM, wheelM, -state.wheelRot);
+        Mat4.rotateX(wheelM, wheelM, -renderPose.wheelRot);
         Mat4.multiply(bikeMVP, bikeProj, wheelM);
         gl.uniformMatrix4fv(progBike.u.uMVP, false, bikeMVP);
         gl.uniformMatrix4fv(progBike.u.uModel, false, wheelM);
@@ -319,8 +353,7 @@ export function createRenderer(gl, canvas, state) {
         gl.drawElements(gl.TRIANGLES, bikeWheelMesh.count, gl.UNSIGNED_INT, 0);
 
         // Live stem-mounted GPS bike computer display!
-        updateGpsScreen(now, Math.max(0, state.speed * 3.6), state.gear, state.autoGear, state.slope, state.distance / 1000, atm.nightAmt);
-        const gpsM = Mat4.create();
+        updateGpsScreen(now, Math.max(0, renderPose.speed * 3.6), state.gear, state.autoGear, state.slope, state.distance / 1000, atm.nightAmt);
         Mat4.translate(gpsM, bikeModel, 0, -0.259, -0.638);
         Mat4.rotateX(gpsM, gpsM, -1.55);
         Mat4.multiply(bikeMVP, bikeProj, gpsM);
