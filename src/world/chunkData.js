@@ -69,8 +69,12 @@ export function buildGridIndices(grid, stitchMask = 0) {
       const skipEnd = c3 === G && sE;
       if (!skipStart) out.push(v(c0, 0), v(c0, 1), v(c0 + 1, 1));
       out.push(v(c0, 0), v(c0 + 1, 1), v(c0 + 2, 1));
-      if (!skipEnd) out.push(v(c0, 0), v(c0 + 2, 1), v(c3, 1));
-      out.push(v(c0, 0), v(c3, 1), v(c3, 0));
+      if (skipEnd) {
+        out.push(v(c0, 0), v(c3 - 1, 1), v(c3, 0));
+      } else {
+        out.push(v(c0, 0), v(c0 + 2, 1), v(c3, 1));
+        out.push(v(c0, 0), v(c3, 1), v(c3, 0));
+      }
     }
   } else {
     for (let ix = 1; ix < G - 1; ix++) emitQuad(ix, 0);
@@ -84,8 +88,12 @@ export function buildGridIndices(grid, stitchMask = 0) {
       const skipEnd = c3 === G && sE;
       if (!skipStart) out.push(v(c0, G), v(c0 + 1, G - 1), v(c0, G - 1));
       out.push(v(c0, G), v(c0 + 2, G - 1), v(c0 + 1, G - 1));
-      if (!skipEnd) out.push(v(c0, G), v(c3, G - 1), v(c0 + 2, G - 1));
-      out.push(v(c0, G), v(c3, G), v(c3, G - 1));
+      if (skipEnd) {
+        out.push(v(c0, G), v(c3, G), v(c3 - 1, G - 1));
+      } else {
+        out.push(v(c0, G), v(c3, G - 1), v(c0 + 2, G - 1));
+        out.push(v(c0, G), v(c3, G), v(c3, G - 1));
+      }
     }
   } else {
     for (let ix = 1; ix < G - 1; ix++) emitQuad(ix, G - 1);
@@ -99,8 +107,12 @@ export function buildGridIndices(grid, stitchMask = 0) {
       const skipEnd = r3 === G && sS;
       if (!skipStart) out.push(v(0, r0), v(1, r0 + 1), v(1, r0));
       out.push(v(0, r0), v(1, r0 + 2), v(1, r0 + 1));
-      if (!skipEnd) out.push(v(0, r0), v(1, r3), v(1, r0 + 2));
-      out.push(v(0, r0), v(0, r3), v(1, r3));
+      if (skipEnd) {
+        out.push(v(0, r0), v(0, r3), v(1, r3 - 1));
+      } else {
+        out.push(v(0, r0), v(1, r3), v(1, r0 + 2));
+        out.push(v(0, r0), v(0, r3), v(1, r3));
+      }
     }
   } else {
     for (let iz = 1; iz < G - 1; iz++) emitQuad(0, iz);
@@ -114,8 +126,12 @@ export function buildGridIndices(grid, stitchMask = 0) {
       const skipEnd = r3 === G && sS;
       if (!skipStart) out.push(v(G, r0), v(G - 1, r0), v(G - 1, r0 + 1));
       out.push(v(G, r0), v(G - 1, r0 + 1), v(G - 1, r0 + 2));
-      if (!skipEnd) out.push(v(G, r0), v(G - 1, r0 + 2), v(G - 1, r3));
-      out.push(v(G, r0), v(G - 1, r3), v(G, r3));
+      if (skipEnd) {
+        out.push(v(G, r0), v(G - 1, r3 - 1), v(G, r3));
+      } else {
+        out.push(v(G, r0), v(G - 1, r0 + 2), v(G - 1, r3));
+        out.push(v(G, r0), v(G - 1, r3), v(G, r3));
+      }
     }
   } else {
     for (let iz = 1; iz < G - 1; iz++) emitQuad(G - 1, iz);
