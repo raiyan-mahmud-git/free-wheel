@@ -201,9 +201,9 @@ export class MeshBuilder {
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
       return b;
     };
-    addBuf(0, this.pos, 3);
-    addBuf(1, this.norm, 3);
-    addBuf(2, this.col, 3);
+    const posBuf = addBuf(0, this.pos, 3);
+    const normBuf = addBuf(1, this.norm, 3);
+    const colBuf = addBuf(2, this.col, 3);
     if (includeUV) {
       addBuf(3, this.uv, 2);
       addBuf(4, this.rough, 1);
@@ -212,6 +212,6 @@ export class MeshBuilder {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(this.idx), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    return { vao, count: this.idx.length };
+    return { vao, count: this.idx.length, bufs: { posBuf, normBuf, colBuf, ib } };
   }
 }

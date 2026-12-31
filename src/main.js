@@ -38,9 +38,9 @@ const actions = initMenus({
 
 initInput(canvas, { ...actions, toggleDebug });
 
-// Pre-build initial valley chunks right before first frame!
-ensureImmediateChunks(gl, state.x, state.z);
+// Initialize renderer (and shared terrain/prop GPU buffers) before uploading initial chunks
 const renderScene = createRenderer(gl, canvas, state);
+ensureImmediateChunks(gl, state.x, state.z);
 
 let lastTime = performance.now();
 let accum = 0;

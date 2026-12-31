@@ -2,7 +2,14 @@ import { DEG, clamp, lerp, Mat4 } from '../core/math.js';
 import { prevState, interpolatePose } from '../core/state.js';
 import { sampleHeight } from '../world/terrain.js';
 import { LANDMARKS } from '../world/landmarks.js';
-import { CHUNK_SIZE, chunks } from '../world/chunks.js';
+import {
+  CHUNK_SIZE,
+  PROP_TYPES,
+  chunks,
+  initChunkResources,
+  getSharedTerrainIBs,
+  computeChunkStitchMask,
+} from '../world/chunks.js';
 import { createProgram } from './gl.js';
 import { skyVS, skyFS } from './shaders/sky.js';
 import { terrainVS, terrainFS } from './shaders/terrain.js';
@@ -23,6 +30,7 @@ export function createRenderer(gl, canvas, state) {
   const progBeam = createProgram(gl, beamVS, beamFS);
 
   const { skyVAO, beamMesh, PROP_MESH, INST_BUFS } = createPropResources(gl);
+  initChunkResources(gl, PROP_MESH);
   const {
     bikeFrameMesh,
     bikeLeversMesh,
@@ -33,38 +41,12 @@ export function createRenderer(gl, canvas, state) {
     updateGpsScreen,
   } = createBikeResources(gl, () => state.yaw);
 
-  // Reusable instance scratch buffers for zero-GC rendering
-  const scratchPos = new Float32Array(2500 * 4);
-  const scratchRot = new Float32Array(2500 * 2);
-  const scratchTint = new Float32Array(2500 * 3);
-
-  function drawInstancedBatch(type, list, atm, vp, camPos, lightPos, lightDir, tSec) {
-    if (!list.length) return;
-    const count = Math.min(list.length, 2500);
-    for (let i = 0; i < count; i++) {
-      const it = list[i];
-      scratchPos[i*4]   = it.x;
-      scratchPos[i*4+1] = it.y;
-      scratchPos[i*4+2] = it.z;
-      scratchPos[i*4+3] = it.s;
-      scratchRot[i*2]   = it.yaw;
-      scratchRot[i*2+1] = it.sway;
-      scratchTint[i*3]   = it.tint[0];
-      scratchTint[i*3+1] = it.tint[1];
-      scratchTint[i*3+2] = it.tint[2];
-    }
-    const mesh = PROP_MESH[type];
-    const bufs = INST_BUFS[type];
-    gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, scratchPos.subarray(0, count * 4), gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, bufs.rotBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, scratchRot.subarray(0, count * 2), gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, bufs.tintBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, scratchTint.subarray(0, count * 3), gl.DYNAMIC_DRAW);
-
-    gl.bindVertexArray(mesh.vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0, count);
-  }
+  // Reusable single-instance scratch buffer for rotating windmill sails (zero per-frame allocs)
+  const sailPos = new Float32Array(4);
+  const sailRot = new Float32Array(2);
+  const sailTint = new Float32Array([1, 1, 1]);
+  const visibleChunks = [];
+  const visibleDists = [];
 
   const projMat = Mat4.create();
   const viewMat = Mat4.create();
@@ -194,34 +176,39 @@ export function createRenderer(gl, canvas, state) {
       gl.uniform3fv(progTerrain.u.uLightDir, lightDir);
       gl.uniform1f(progTerrain.u.uTime, tSec);
 
-      // Aggregate visible chunk prop lists & water chunks
-      const batch = { pine:[], broadleaf:[], rock:[], cottage:[], windmill:[], post:[], rail:[], tuft:[], gate:[], ramp:[], cairn:[] };
+      // Gather visible chunks (terrain LOD + stitch mask + water + windmills)
+      visibleChunks.length = 0;
+      visibleDists.length = 0;
       waterChunks.length = 0;
       activeMills.length = 0;
       const fwdXZx = lookDir[0], fwdXZz = lookDir[2];
+      const sharedIBs = getSharedTerrainIBs();
 
       for (const ch of chunks.values()) {
-        // Cheap radial behind-camera cull
+        // Behind-camera cull (replaced with real AABB frustum cull in next commit)
         const cx = ch.ox + CHUNK_SIZE * 0.5 - camPos[0];
         const cz = ch.oz + CHUNK_SIZE * 0.5 - camPos[2];
         const dist = Math.hypot(cx, cz);
         if (dist > CHUNK_SIZE * 1.4 && (cx * fwdXZx + cz * fwdXZz) < -CHUNK_SIZE * 0.75) continue;
 
         gl.bindVertexArray(ch.vao);
+        if (ch.lod === 0) {
+          const mask = computeChunkStitchMask(ch);
+          if (ch.boundMask !== mask) {
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sharedIBs.highIBs[mask]);
+            ch.boundMask = mask;
+            ch.count = sharedIBs.highCounts[mask];
+          }
+        }
         gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_SHORT, 0);
 
+        visibleChunks.push(ch);
+        visibleDists.push(dist);
         if (ch.waterVAO) waterChunks.push(ch);
-        for (const k of Object.keys(batch)) {
-          const arr = ch.props[k];
-          if (!arr.length) continue;
-          // Only render grass tufts close to the rider for ultra-clean FPS
-          if (k === 'tuft' && dist > 155) continue;
-          for (let i = 0; i < arr.length; i++) batch[k].push(arr[i]);
-        }
-        for (const m of ch.windmills) activeMills.push(m);
+        for (let i = 0; i < ch.windmills.length; i++) activeMills.push(ch.windmills[i]);
       }
 
-      // ---------- PASS 3: INSTANCED WORLD PROPS ----------
+      // ---------- PASS 3: INSTANCED WORLD PROPS (Static per-chunk VAOs!) ----------
       gl.useProgram(progInst.prog);
       gl.uniformMatrix4fv(progInst.u.uVP, false, vpMat);
       gl.uniform3fv(progInst.u.uCamPos, camPos);
@@ -237,27 +224,42 @@ export function createRenderer(gl, canvas, state) {
       gl.uniform1f(progInst.u.uTime, tSec);
       gl.uniform1f(progInst.u.uSpinZ, 0.0);
 
-      for (const k of Object.keys(batch)) {
-        drawInstancedBatch(k, batch[k], atm, vpMat, camPos, lightPos, lightDir, tSec);
+      for (let ci = 0; ci < visibleChunks.length; ci++) {
+        const ch = visibleChunks[ci];
+        const dist = visibleDists[ci];
+        const pVAOs = ch.propVAOs;
+        for (let ti = 0; ti < PROP_TYPES.length; ti++) {
+          const k = PROP_TYPES[ti];
+          const p = pVAOs[k];
+          if (!p) continue;
+          if (k === 'tuft' && dist > 155) continue;
+          gl.bindVertexArray(p.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, p.indexCount, gl.UNSIGNED_INT, 0, p.count);
+        }
       }
 
       // Rotating Windmill Sails (drawn with world-prop shader so lighting, fog, and yaw match tower)
       if (activeMills.length) {
-        const sailList = [];
-        for (const m of activeMills) {
-          // Match instVS local +Z -> (-sin(yaw), 0, cos(yaw))
-          sailList.push({
-            x: m.x - Math.sin(m.yaw) * 1.5 * m.s,
-            y: m.y,
-            z: m.z + Math.cos(m.yaw) * 1.5 * m.s,
-            s: m.s,
-            yaw: m.yaw,
-            sway: 0,
-            tint: [1, 1, 1],
-          });
-        }
+        const mesh = PROP_MESH.windmillBlades;
+        const bufs = INST_BUFS.windmillBlades;
         gl.uniform1f(progInst.u.uSpinZ, tSec * 0.52);
-        drawInstancedBatch('windmillBlades', sailList, atm, vpMat, camPos, lightPos, lightDir, tSec);
+        gl.bindVertexArray(mesh.vao);
+        for (let i = 0; i < activeMills.length; i++) {
+          const m = activeMills[i];
+          sailPos[0] = m.x - Math.sin(m.yaw) * 1.5 * m.s;
+          sailPos[1] = m.y;
+          sailPos[2] = m.z + Math.cos(m.yaw) * 1.5 * m.s;
+          sailPos[3] = m.s;
+          sailRot[0] = m.yaw;
+          sailRot[1] = 0;
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, sailPos, gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufs.rotBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, sailRot, gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufs.tintBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, sailTint, gl.DYNAMIC_DRAW);
+          gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0, 1);
+        }
         gl.uniform1f(progInst.u.uSpinZ, 0.0);
       }
 
