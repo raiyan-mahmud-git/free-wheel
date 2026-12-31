@@ -1,8 +1,9 @@
 import { state, capturePrevState } from './core/state.js';
 import { initInput, isDragging } from './core/input.js';
+import { createQualityController, loadSavedQualityMode, saveQualityMode } from './core/quality.js';
 import { initGL } from './render/gl.js';
 import { createRenderer } from './render/renderer.js';
-import { ensureImmediateChunks, updateChunkStreaming } from './world/chunks.js';
+import { ensureImmediateChunks, updateChunkStreaming, setChunkStreamConfig } from './world/chunks.js';
 import { stepPhysics } from './game/physics.js';
 import { updateHUD } from './ui/hud.js';
 import { initMenus } from './ui/menus.js';
@@ -12,8 +13,10 @@ import { audio } from './audio/audio.js';
 const { canvas, gl } = initGL('glcanvas', 'fallback');
 const fxCanvas = document.getElementById('fxcanvas');
 
+let currentRenderScale = 1.0;
+
 function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2) * currentRenderScale;
   const w = Math.max(1, Math.floor(window.innerWidth * dpr));
   const h = Math.max(1, Math.floor(window.innerHeight * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -24,6 +27,46 @@ function resize() {
     gl.viewport(0, 0, w, h);
   }
 }
+
+function syncQualityButtons(mode) {
+  document.querySelectorAll('.q-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.quality === mode);
+  });
+}
+
+const quality = createQualityController({
+  initialMode: loadSavedQualityMode(),
+  onChange: (mode, preset) => {
+    currentRenderScale = preset.renderScale;
+    setChunkStreamConfig({
+      viewRadius: preset.viewRadius,
+      propDensity: preset.propDensity,
+      lodNearDist: preset.lodNearDist,
+    });
+    resize();
+    syncQualityButtons(mode);
+  },
+});
+
+{
+  const initPreset = quality.getPreset();
+  currentRenderScale = initPreset.renderScale;
+  setChunkStreamConfig({
+    viewRadius: initPreset.viewRadius,
+    propDensity: initPreset.propDensity,
+    lodNearDist: initPreset.lodNearDist,
+  });
+  syncQualityButtons(quality.getMode());
+}
+
+document.querySelectorAll('.q-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.quality;
+    saveQualityMode(mode);
+    quality.setMode(mode);
+  });
+});
+
 window.addEventListener('resize', resize);
 resize();
 
@@ -69,7 +112,8 @@ function render(now) {
   updateChunkStreaming(gl, state.x, state.z);
   renderScene(now, tSec, alpha);
   updateHUD(now);
-  recordFrameAndUpdateDebug(now, frameMs);
+  if (state.started && !state.mapOpen) quality.update(frameMs, now);
+  recordFrameAndUpdateDebug(now, frameMs, quality.getLabel());
 }
 
 requestAnimationFrame(render);

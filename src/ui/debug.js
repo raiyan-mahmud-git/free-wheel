@@ -20,7 +20,7 @@ export function toggleDebug() {
   return enabled;
 }
 
-export function recordFrameAndUpdateDebug(now, frameMs) {
+export function recordFrameAndUpdateDebug(now, frameMs, qualityLabel = '') {
   samples.push({ t: now, ms: frameMs });
   const cutoff = now - WINDOW_MS;
   while (samples.length && samples[0].t < cutoff) {
@@ -50,6 +50,7 @@ export function recordFrameAndUpdateDebug(now, frameMs) {
     `FPS:    ${fps.toFixed(1)}\n` +
     `Worst:  ${worstMs.toFixed(1)} ms (2s)\n` +
     `Chunks: ${chunks.size}\n` +
+    (qualityLabel ? `Qual:   ${qualityLabel}\n` : '') +
     `Pos:    ${state.x.toFixed(1)}, ${state.y.toFixed(1)}, ${state.z.toFixed(1)}\n` +
     `Head:   ${headingDeg.toFixed(0)} deg\n` +
     `Speed:  ${speedKmh.toFixed(1)} km/h (${state.speed.toFixed(1)} m/s)\n` +
