@@ -54,5 +54,6 @@ export function recordFrameAndUpdateDebug(now, frameMs, qualityLabel = '') {
     `Pos:    ${state.x.toFixed(1)}, ${state.y.toFixed(1)}, ${state.z.toFixed(1)}\n` +
     `Head:   ${headingDeg.toFixed(0)} deg\n` +
     `Speed:  ${speedKmh.toFixed(1)} km/h (${state.speed.toFixed(1)} m/s)\n` +
-    `Surf:   ${surfName}`;
+    `Cad:    ${Math.round(state.cadence)} rpm  Cam: ${state.cameraMode}\n` +
+    `Surf:   ${surfName}${state.skid > 0.1 ? ' (SKID)' : ''}`;
 }

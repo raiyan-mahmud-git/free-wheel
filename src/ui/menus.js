@@ -92,6 +92,11 @@ export function initMenus({ canvas, ensureChunks }) {
     document.getElementById('help-modal').classList.toggle('open', state.helpOpen);
   }
 
+  function toggleCamera() {
+    state.cameraMode = state.cameraMode === 'fp' ? 'chase' : 'fp';
+    showToast(state.cameraMode === 'chase' ? 'Chase Camera' : 'First-Person Camera', 'Press V to switch');
+  }
+
   function startRide() {
     audio.init();
     state.started = true;
@@ -127,6 +132,7 @@ export function initMenus({ canvas, ensureChunks }) {
     startRide,
     toggleMap,
     toggleHelp,
+    toggleCamera,
     ringBell,
     toggleLight,
     cycleTime,

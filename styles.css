@@ -708,6 +708,77 @@ kbd {
   .btn-label { display: none; }
 }
 
+/* Live Physics Tuning Panel (F4) */
+#tuning-panel {
+  position: fixed;
+  top: 62px;
+  right: 16px;
+  z-index: 42;
+  width: min(290px, calc(100vw - 32px));
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(12, 18, 24, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+#tuning-panel.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.tuning-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.tuning-head h3 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+.tuning-head-actions { display: inline-flex; gap: 6px; }
+.tuning-motion-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink);
+  padding: 6px 0 8px;
+  border-bottom: 1px solid rgba(255,255,255,0.12);
+  cursor: pointer;
+}
+.tuning-body {
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tuning-group {
+  margin-top: 8px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+.tuning-row { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.tuning-row-head { display: flex; justify-content: space-between; color: var(--ink-muted); }
+.tuning-val { font-family: var(--font-mono); color: #fff; font-weight: 600; }
+.tuning-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
 /* Debug overlay toggled with F3 */
 #debug-overlay {
   display: none;

@@ -1,5 +1,7 @@
+import { clamp } from './core/math.js';
 import { state, capturePrevState } from './core/state.js';
-import { initInput, isDragging } from './core/input.js';
+import { initInput, isDragging, isTouchLooking } from './core/input.js';
+import { createGamepadReader } from './core/gamepad.js';
 import { createQualityController, loadSavedQualityMode, saveQualityMode } from './core/quality.js';
 import { initGL } from './render/gl.js';
 import { createRenderer } from './render/renderer.js';
@@ -8,6 +10,7 @@ import { stepPhysics } from './game/physics.js';
 import { updateHUD } from './ui/hud.js';
 import { initMenus } from './ui/menus.js';
 import { toggleDebug, recordFrameAndUpdateDebug } from './ui/debug.js';
+import { initTuningPanel } from './ui/tuningPanel.js';
 import { audio } from './audio/audio.js';
 
 const { canvas, gl } = initGL('glcanvas', 'fallback');
@@ -78,8 +81,18 @@ const actions = initMenus({
   canvas,
   ensureChunks: () => ensureImmediateChunks(gl, state.x, state.z),
 });
+const { toggleTuning } = initTuningPanel();
+const openTuningBtn = document.getElementById('btn-open-tuning');
+if (openTuningBtn) {
+  openTuningBtn.addEventListener('click', () => {
+    actions.toggleHelp(false);
+    toggleTuning(true);
+  });
+}
 
-initInput(canvas, { ...actions, toggleDebug });
+const fullActions = { ...actions, toggleDebug, toggleTuning };
+initInput(canvas, fullActions);
+const pollGamepad = createGamepadReader();
 
 // Initialize renderer (and shared terrain/prop GPU buffers) before uploading initial chunks
 const renderScene = createRenderer(gl, canvas, state);
@@ -95,6 +108,13 @@ function render(now) {
   lastTime = now;
   const tSec = now * 0.001;
 
+  // Poll Gamepad API (analog steer/triggers/right-stick look + button actions)
+  const pad = pollGamepad(fullActions, (lx, ly) => {
+    if (!state.started || state.mapOpen) return;
+    state.lookYaw = clamp(state.lookYaw - lx * 0.04, -1.65, 1.65);
+    state.lookPitch = clamp(state.lookPitch - ly * 0.03, -0.78, 0.65);
+  });
+
   // Fixed-step physics accumulator with previous-state capture for interpolation
   const fixedDt = 1 / 60;
   accum += rawDt;
@@ -102,8 +122,10 @@ function render(now) {
     capturePrevState(state);
     stepPhysics(fixedDt, {
       isDragging,
+      isTouchLooking,
       isPointerLocked: () => document.pointerLockElement === canvas,
       showToast: actions.showToast,
+      pad,
     });
     accum -= fixedDt;
   }

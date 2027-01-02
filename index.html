@@ -123,7 +123,12 @@
   <div class="help-row"><span>Reset Look</span><kbd>R</kbd></div>
   <div class="help-row"><span>Bell / Headlamp</span><span><kbd>B</kbd> · <kbd>L</kbd></span></div>
   <div class="help-row"><span>Time / World Map</span><span><kbd>T</kbd> · <kbd>M</kbd></span></div>
+  <div class="help-row"><span>Camera / Tuning</span><span><kbd>V</kbd> · <kbd>F4</kbd></span></div>
   <div class="help-row"><span>Reset to Road</span><kbd>Backspace</kbd></div>
+  <div class="help-row quality-row">
+    <span>Reduced Motion</span>
+    <input id="chk-help-reduced-motion" type="checkbox" />
+  </div>
   <div class="help-row quality-row">
     <span>Quality</span>
     <div id="quality-btns" class="quality-btns">
@@ -133,6 +138,26 @@
       <button class="q-btn" data-quality="high">High</button>
     </div>
   </div>
+  <div class="help-row quality-row">
+    <span>Physics Sliders</span>
+    <button id="btn-open-tuning" class="q-btn">Tuning [F4]</button>
+  </div>
+</div>
+
+<!-- Live Physics Tuning Panel (F4) -->
+<div id="tuning-panel">
+  <div class="tuning-head">
+    <h3>Riding Tuning [F4]</h3>
+    <div class="tuning-head-actions">
+      <button id="btn-tuning-reset" class="q-btn">Reset</button>
+      <button id="btn-tuning-close" class="q-btn">✕</button>
+    </div>
+  </div>
+  <label class="tuning-motion-row">
+    <span>Reduced Motion (no bob/shake)</span>
+    <input id="chk-reduced-motion" type="checkbox" />
+  </label>
+  <div id="tuning-body" class="tuning-body"></div>
 </div>
 
 <!-- Expandable World Map -->
