@@ -1,6 +1,8 @@
 import { DEG, clamp, lerp, Mat4 } from '../core/math.js';
 import { extractFrustumPlanes, isAABBInFrustum } from '../core/frustum.js';
 import { prevState, interpolatePose } from '../core/state.js';
+import { TUNING } from '../game/tuning.js';
+import { applyMotionPreference } from '../game/mechanics.js';
 import { sampleHeight } from '../world/terrain.js';
 import { LANDMARKS } from '../world/landmarks.js';
 import {
@@ -20,6 +22,7 @@ import { bikeVS, bikeFS } from './shaders/bike.js';
 import { beamVS, beamFS } from './shaders/beam.js';
 import { createPropResources } from './props.js';
 import { createBikeResources } from './bike.js';
+import { createRiderResources } from './rider.js';
 import { getAtmosphere } from './atmosphere.js';
 
 export function createRenderer(gl, canvas, state) {
@@ -41,6 +44,7 @@ export function createRenderer(gl, canvas, state) {
     gpsTex,
     updateGpsScreen,
   } = createBikeResources(gl, () => state.yaw);
+  const riderMeshes = createRiderResources(gl);
 
   // Reusable single-instance scratch buffer for rotating windmill sails (zero per-frame allocs)
   const sailPos = new Float32Array(4);
@@ -61,7 +65,12 @@ export function createRenderer(gl, canvas, state) {
   const forkM = Mat4.create();
   const wheelM = Mat4.create();
   const gpsM = Mat4.create();
+  const riderWorldM = Mat4.create();
+  const riderViewM = Mat4.create();
+  const riderPartM = Mat4.create();
   const camPos = [0, 0, 0];
+  const chaseCur = [0, 0, 0];
+  let chaseInit = false;
   const lookDir = [0, 0, -1];
   const lookTarget = [0, 0, 0];
   const upVec = [0, 1, 0];
@@ -71,10 +80,20 @@ export function createRenderer(gl, canvas, state) {
     x: state.x, y: state.y, z: state.z, speed: state.speed, yaw: state.yaw,
     steer: state.steer, lean: state.lean, lookYaw: state.lookYaw, lookPitch: state.lookPitch,
     tuck: state.tuck, forkComp: state.forkComp, brake: state.brake,
+    landingDip: state.landingDip, camShake: state.camShake, crashTimer: state.crashTimer,
     wheelRot: state.wheelRot, pedalPhase: state.pedalPhase,
   };
   const waterChunks = [];
   const activeMills = [];
+
+  function drawRiderPart(mesh, worldMat) {
+    Mat4.multiply(riderViewM, viewMat, worldMat);
+    Mat4.multiply(bikeMVP, projMat, riderViewM);
+    gl.uniformMatrix4fv(progBike.u.uMVP, false, bikeMVP);
+    gl.uniformMatrix4fv(progBike.u.uModel, false, riderViewM);
+    gl.bindVertexArray(mesh.vao);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
+  }
 
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.CULL_FACE);
@@ -84,32 +103,73 @@ export function createRenderer(gl, canvas, state) {
       interpolatePose(prevState, state, alpha, renderPose);
       const atm = getAtmosphere(state.timeOfDay);
       const aspect = canvas.width / Math.max(1, canvas.height);
+      const camCfg = TUNING.camera;
+      const isChase = state.started && state.cameraMode === 'chase';
 
       // Dynamic FOV punch with velocity + aero tuck
-      const speedNorm = clamp(Math.max(0, renderPose.speed) / 24, 0, 1);
-      const fovDeg = state.started ? (62 + speedNorm * 16 + renderPose.tuck * 5) : 56;
+      const speedNorm = clamp(Math.max(0, renderPose.speed) / camCfg.fovRefSpeed, 0, 1);
+      const fovDeg = state.started
+        ? (camCfg.baseFov + speedNorm * camCfg.speedFovMax + renderPose.tuck * camCfg.tuckFov)
+        : camCfg.titleFov;
       Mat4.perspective(projMat, fovDeg * DEG, aspect, 0.12, 1100.0);
 
-      // Camera position & orientation (live slow orbit on title screen!)
+      // Motion preference (reduced-motion disables head bob, roll sway, and shake)
+      const rawBobAmp = state.grounded
+        ? clamp(Math.abs(renderPose.speed) / 10, 0, 1) * (state.sprint ? camCfg.headBobSprint : camCfg.headBobCruise)
+        : 0;
+      const motion = applyMotionPreference(rawBobAmp, renderPose.camShake, state.reducedMotion);
+      const shakeX = motion.shakeAmt > 0 ? Math.sin(tSec * 47.0) * motion.shakeAmt * camCfg.shakeScale : 0;
+      const shakeY = motion.shakeAmt > 0 ? Math.cos(tSec * 53.0) * motion.shakeAmt * camCfg.shakeScale : 0;
+      const dipY = -renderPose.landingDip * camCfg.landingDipScale;
+
+      // Camera position & orientation
       let headRoll = 0, rollYaw = 0;
       if (!state.started) {
+        chaseInit = false;
         const orbit = Math.sin(tSec * 0.14) * 0.24;
         const baseY = sampleHeight(0, 0);
         camPos[0] = Math.sin(tSec * 0.14) * 0.8;
-        camPos[1] = baseY + 1.56;
+        camPos[1] = baseY + camCfg.eyeHeight;
         camPos[2] = 2.2;
         lookDir[0] = Math.sin(orbit);
         lookDir[1] = -0.09;
         lookDir[2] = -Math.cos(orbit);
+      } else if (isChase) {
+        const totYaw = renderPose.yaw + renderPose.lookYaw;
+        const dist = camCfg.chaseDistance + speedNorm * 0.65;
+        const backX = Math.sin(totYaw) * dist;
+        const backZ = Math.cos(totYaw) * dist;
+        const tx = renderPose.x + backX;
+        const tz = renderPose.z + backZ;
+        const ty = Math.max(renderPose.y + camCfg.chaseHeight - renderPose.lookPitch * 1.4, sampleHeight(tx, tz) + 0.75);
+        if (!chaseInit || Math.hypot(tx - chaseCur[0], tz - chaseCur[2]) > 25) {
+          chaseCur[0] = tx; chaseCur[1] = ty; chaseCur[2] = tz;
+          chaseInit = true;
+        } else {
+          const k = clamp(camCfg.chaseSmooth * (1 / 60), 0, 1);
+          chaseCur[0] = lerp(chaseCur[0], tx, k);
+          chaseCur[1] = lerp(chaseCur[1], ty, k);
+          chaseCur[2] = lerp(chaseCur[2], tz, k);
+        }
+        camPos[0] = chaseCur[0] + shakeX;
+        camPos[1] = chaseCur[1] + shakeY + dipY * 0.6;
+        camPos[2] = chaseCur[2];
+        const aimX = renderPose.x - Math.sin(renderPose.yaw) * camCfg.chaseLookAhead;
+        const aimY = renderPose.y + 1.15;
+        const aimZ = renderPose.z - Math.cos(renderPose.yaw) * camCfg.chaseLookAhead;
+        const lx = aimX - camPos[0], ly = aimY - camPos[1], lz = aimZ - camPos[2];
+        const lLen = Math.hypot(lx, ly, lz) || 1;
+        lookDir[0] = lx / lLen; lookDir[1] = ly / lLen; lookDir[2] = lz / lLen;
+        rollYaw = totYaw;
+        headRoll = state.reducedMotion ? 0 : renderPose.lean * 0.25;
       } else {
-        // Tactile out-of-saddle pedal bob + road vibration + aero tuck lowering
-        const bobAmp = state.grounded ? clamp(Math.abs(renderPose.speed) / 10, 0, 1) * (state.sprint ? 0.048 : 0.020) : 0;
-        const bobY = Math.sin(renderPose.pedalPhase * 2) * bobAmp + renderPose.forkComp * 0.55;
-        const bobX = Math.sin(renderPose.pedalPhase) * bobAmp * 0.85;
-        const eyeH = lerp(1.56, 1.32, renderPose.tuck);
+        chaseInit = false;
+        const bobY = Math.sin(renderPose.pedalPhase * 2) * motion.bobAmp + renderPose.forkComp * 0.55 + dipY;
+        const bobX = Math.sin(renderPose.pedalPhase) * motion.bobAmp * 0.85;
+        const eyeH = lerp(camCfg.eyeHeight, camCfg.tuckEyeHeight, renderPose.tuck);
         const rx = Math.cos(renderPose.yaw), rz = -Math.sin(renderPose.yaw);
-        camPos[0] = renderPose.x + rx * bobX;
-        camPos[1] = renderPose.y + eyeH + bobY;
+        camPos[0] = renderPose.x + rx * bobX + shakeX;
+        camPos[1] = renderPose.y + eyeH + bobY + shakeY;
         camPos[2] = renderPose.z + rz * bobX;
 
         const totYaw = renderPose.yaw + renderPose.lookYaw;
@@ -118,7 +178,11 @@ export function createRenderer(gl, canvas, state) {
         lookDir[0] = -Math.sin(totYaw) * cp;
         lookDir[1] = sp;
         lookDir[2] = -Math.cos(totYaw) * cp;
-        headRoll = renderPose.lean * 0.72 + Math.sin(renderPose.pedalPhase) * (state.sprint ? 0.024 : 0.008);
+        const swayRoll = state.reducedMotion
+          ? 0
+          : Math.sin(renderPose.pedalPhase) * (state.sprint ? camCfg.headRollSprint : camCfg.headRollCruise);
+        const crashRoll = renderPose.crashTimer > 0 ? Math.sin(renderPose.crashTimer * 18) * 0.14 * renderPose.crashTimer : 0;
+        headRoll = renderPose.lean * camCfg.headRollLean + swayRoll + crashRoll;
       }
 
       upVec[0] = Math.sin(headRoll) * Math.cos(rollYaw);
@@ -137,9 +201,9 @@ export function createRenderer(gl, canvas, state) {
       // Dynamic handlebar headlamp origin & beam vector
       const lightOn = state.lightOn && state.started ? 1.0 : 0.0;
       const fdx = -Math.sin(renderPose.yaw), fdz = -Math.cos(renderPose.yaw);
-      lightPos[0] = camPos[0] + fdx * 0.65;
-      lightPos[1] = camPos[1] - 0.3;
-      lightPos[2] = camPos[2] + fdz * 0.65;
+      lightPos[0] = renderPose.x + fdx * 0.65;
+      lightPos[1] = renderPose.y + 1.2;
+      lightPos[2] = renderPose.z + fdz * 0.65;
       lightDir[0] = fdx;
       lightDir[1] = -0.22;
       lightDir[2] = fdz;
@@ -307,8 +371,51 @@ export function createRenderer(gl, canvas, state) {
       gl.enable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
 
-      // ---------- PASS 6: FIRST-PERSON BICYCLE COCKPIT (Depth-Cleared Overlay!) ----------
-      if (state.started) {
+      // ---------- PASS 6: BICYCLE & RIDER (FP Cockpit OR 3P Chase Camera) ----------
+      if (isChase) {
+        gl.useProgram(progBike.prog);
+        gl.uniform3fv(progBike.u.uSunDir, atm.sunDir);
+        gl.uniform3fv(progBike.u.uSunColor, atm.sunColor);
+        gl.uniform3fv(progBike.u.uAmbient, atm.ambient);
+        gl.uniform1f(progBike.u.uNight, atm.nightAmt);
+        gl.uniform1f(progBike.u.uUseTex, 0.0);
+
+        Mat4.identity(riderWorldM);
+        Mat4.translate(riderWorldM, riderWorldM, renderPose.x, renderPose.y, renderPose.z);
+        Mat4.rotateY(riderWorldM, riderWorldM, -renderPose.yaw);
+        Mat4.rotateZ(riderWorldM, riderWorldM, -renderPose.lean);
+        drawRiderPart(riderMeshes.frameMesh, riderWorldM);
+
+        // Rider torso/head/arms (leans lower in aero tuck)
+        Mat4.translate(riderPartM, riderWorldM, 0, -renderPose.tuck * 0.12, 0);
+        Mat4.rotateX(riderPartM, riderPartM, -renderPose.tuck * 0.22);
+        drawRiderPart(riderMeshes.riderBodyMesh, riderPartM);
+
+        // Rear spinning wheel
+        Mat4.translate(riderPartM, riderWorldM, 0, 0.355, 0.54);
+        Mat4.rotateX(riderPartM, riderPartM, -renderPose.wheelRot);
+        drawRiderPart(riderMeshes.wheelMesh, riderPartM);
+
+        // Front spinning wheel (steers with handlebar)
+        Mat4.translate(riderPartM, riderWorldM, 0, 0.355, -0.56);
+        Mat4.rotateY(riderPartM, riderPartM, -renderPose.steer * 0.65);
+        Mat4.rotateX(riderPartM, riderPartM, -renderPose.wheelRot);
+        drawRiderPart(riderMeshes.wheelMesh, riderPartM);
+
+        // Pedaling left & right legs
+        for (let side = 0; side < 2; side++) {
+          const sSign = side === 0 ? -1 : 1;
+          const phase = renderPose.pedalPhase + side * Math.PI;
+          const hipSwing = Math.sin(phase) * 0.42 - 0.35;
+          const kneeBend = 0.65 + Math.cos(phase) * 0.35;
+          Mat4.translate(riderPartM, riderWorldM, sSign * 0.13, 1.02, 0.22);
+          Mat4.rotateX(riderPartM, riderPartM, hipSwing);
+          drawRiderPart(riderMeshes.thighMesh, riderPartM);
+          Mat4.translate(riderPartM, riderPartM, 0, -0.38, 0);
+          Mat4.rotateX(riderPartM, riderPartM, -kneeBend);
+          drawRiderPart(riderMeshes.shinMesh, riderPartM);
+        }
+      } else if (state.started) {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         Mat4.perspective(bikeProj, 60 * DEG, aspect, 0.04, 6.0);
         gl.useProgram(progBike.prog);
@@ -318,7 +425,7 @@ export function createRenderer(gl, canvas, state) {
         gl.uniform1f(progBike.u.uNight, atm.nightAmt);
 
         // Subtle cockpit sway opposite to free-look so turning your head looks AWAY from the bars naturally!
-        const pedSway = state.sprint ? Math.sin(renderPose.pedalPhase) * 0.075 : Math.sin(renderPose.pedalPhase) * 0.02;
+        const pedSway = state.reducedMotion ? 0 : (state.sprint ? Math.sin(renderPose.pedalPhase) * 0.075 : Math.sin(renderPose.pedalPhase) * 0.02);
         const tuckOff = renderPose.tuck * 0.085;
         Mat4.identity(bikeModel);
         Mat4.rotateX(bikeModel, bikeModel, -renderPose.lookPitch * 0.92);
