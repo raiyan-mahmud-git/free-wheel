@@ -102,7 +102,7 @@ export function updateStamina(stamina, opts, tuning = TUNING) {
     next += dt * sCfg.draftRecover;
   } else if (!pedal) {
     next += dt * sCfg.coastRecover;
-  } else {
+  } else if (!isClimbing) {
     next += dt * sCfg.pedalRecover;
   }
 
