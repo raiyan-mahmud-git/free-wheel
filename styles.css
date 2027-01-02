@@ -665,11 +665,17 @@ kbd {
   position: absolute;
   bottom: 164px;
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   pointer-events: auto;
 }
-.touch-pad.left { left: 18px; }
-.touch-pad.right { right: 18px; }
+.touch-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.touch-pad.left { left: 18px; align-items: flex-start; }
+.touch-pad.right { right: 18px; align-items: flex-end; }
 .t-btn {
   width: 54px;
   height: 54px;

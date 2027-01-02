@@ -164,13 +164,26 @@
 <!-- Mobile Touch Controls -->
 <div id="touch-controls">
   <div class="touch-pad left">
-    <button class="t-btn" data-key="KeyA">◀</button>
-    <button class="t-btn" data-key="KeyD">▶</button>
+    <div class="touch-row">
+      <button class="t-btn sm" data-action="gear-down">G-</button>
+      <button class="t-btn sm" data-action="gear-up">G+</button>
+      <button class="t-btn sm" data-action="camera">CAM</button>
+    </div>
+    <div class="touch-row">
+      <button class="t-btn" data-key="KeyA">◀</button>
+      <button class="t-btn" data-key="KeyD">▶</button>
+    </div>
   </div>
   <div class="touch-pad right">
-    <button class="t-btn sm" data-key="Space">HOP</button>
-    <button class="t-btn sm" data-key="KeyS">BRK</button>
-    <button class="t-btn" data-key="KeyW">GO</button>
+    <div class="touch-row">
+      <button class="t-btn sm" data-key="KeyC">TUCK</button>
+      <button class="t-btn sm" data-key="ShiftLeft">SPR</button>
+    </div>
+    <div class="touch-row">
+      <button class="t-btn sm" data-key="Space">HOP</button>
+      <button class="t-btn sm" data-key="KeyS">BRK</button>
+      <button class="t-btn" data-key="KeyW">GO</button>
+    </div>
   </div>
 </div>
 
