@@ -3,6 +3,7 @@ import { state } from './state.js';
 
 export const keys = {};
 let dragging = false;
+let touchLookId = null;
 let hopNeedsRelease = false;
 let lastMX = 0;
 let lastMY = 0;
@@ -11,9 +12,13 @@ export function isDragging() {
   return dragging;
 }
 
+export function isTouchLooking() {
+  return touchLookId !== null;
+}
+
 export function initInput(canvas, actions) {
   window.addEventListener('keydown', e => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'F3'].includes(e.code)) e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'F3', 'F4'].includes(e.code)) e.preventDefault();
     if (e.code === 'Space' && hopNeedsRelease) return;
     keys[e.code] = true;
     if (!e.repeat) handleKeyTap(e.code, actions);
@@ -53,7 +58,6 @@ export function initInput(canvas, actions) {
   }, { passive: true });
 
   // Touch free-look on canvas & virtual buttons
-  let touchLookId = null;
   let lastTX = 0;
   let lastTY = 0;
   canvas.addEventListener('touchstart', e => {
@@ -73,12 +77,32 @@ export function initInput(canvas, actions) {
       }
     }
   }, { passive: true });
-  canvas.addEventListener('touchend', e => {
+  const endTouchLook = e => {
     for (const t of e.changedTouches) if (t.identifier === touchLookId) touchLookId = null;
-  });
+  };
+  canvas.addEventListener('touchend', endTouchLook);
+  canvas.addEventListener('touchcancel', endTouchLook);
 
   document.querySelectorAll('.t-btn').forEach(btn => {
     const k = btn.dataset.key;
+    const action = btn.dataset.action;
+    if (action) {
+      const fire = e => {
+        e.preventDefault();
+        btn.classList.add('pressed');
+        if (action === 'gear-down') actions.shiftGear(-1);
+        else if (action === 'gear-up') actions.shiftGear(1);
+        else if (action === 'camera' && actions.toggleCamera) actions.toggleCamera();
+      };
+      const release = e => { e.preventDefault(); btn.classList.remove('pressed'); };
+      btn.addEventListener('touchstart', fire, { passive: false });
+      btn.addEventListener('touchend', release, { passive: false });
+      btn.addEventListener('touchcancel', release, { passive: false });
+      btn.addEventListener('mousedown', fire);
+      btn.addEventListener('mouseup', release);
+      btn.addEventListener('mouseleave', release);
+      return;
+    }
     const down = e => { e.preventDefault(); keys[k] = true; btn.classList.add('pressed'); };
     const up = e => { e.preventDefault(); keys[k] = false; btn.classList.remove('pressed'); };
     btn.addEventListener('touchstart', down, { passive: false });
@@ -92,6 +116,7 @@ export function initInput(canvas, actions) {
 
 function handleKeyTap(code, actions) {
   if (code === 'F3' && actions.toggleDebug) { actions.toggleDebug(); return; }
+  if (code === 'F4' && actions.toggleTuning) { actions.toggleTuning(); return; }
   if (!state.started) {
     if (code === 'Enter' || code === 'Space') {
       if (code === 'Space') {
@@ -104,6 +129,7 @@ function handleKeyTap(code, actions) {
   }
   if (code === 'KeyM') { actions.toggleMap(); return; }
   if (code === 'Escape' && state.mapOpen) { actions.toggleMap(false); return; }
+  if (code === 'KeyV' && actions.toggleCamera) { actions.toggleCamera(); return; }
   if (code === 'KeyB') { actions.ringBell(); return; }
   if (code === 'KeyL') { actions.toggleLight(); return; }
   if (code === 'KeyT') { actions.cycleTime(); return; }

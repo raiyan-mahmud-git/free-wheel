@@ -21,6 +21,7 @@ export const state = {
   vz: 0,
   speed: 0,
   yaw: 0,           // 0 faces -Z
+  steerInput: 0,    // smoothed steering input [-1, 1]
   steer: 0,         // visual handlebar angle
   lean: 0,          // banking roll angle
   lookYaw: 0,       // free-look offset
@@ -30,10 +31,18 @@ export const state = {
   bestAir: 0,
   gear: 3,
   autoGear: true,
+  shiftCooldown: 0,
+  cadence: 0,       // pedaling RPM
   stamina: 1.0,
+  exhausted: false,
+  drafting: false,
   tuck: 0,
   sprint: false,
   brake: 0,
+  skid: 0,          // brake skid intensity on loose surfaces [0, 1]
+  crashTimer: 0,    // quick soft-crash recovery timer (s)
+  landingDip: 0,    // camera dip on landings
+  camShake: 0,      // transient shake from impacts/skids/rough terrain
   wheelRot: 0,
   pedalPhase: 0,
   forkComp: 0,
@@ -49,8 +58,11 @@ export const state = {
   lightOn: false,
   timeOfDay: 0.34,
   autoCycleTime: false,
+  cameraMode: 'fp', // 'fp' or 'chase'
+  reducedMotion: false,
   mapOpen: false,
   helpOpen: false,
+  tuningOpen: false,
   pointerLocked: false,
 };
 
@@ -68,6 +80,9 @@ export const prevState = {
   tuck: state.tuck,
   forkComp: state.forkComp,
   brake: state.brake,
+  landingDip: state.landingDip,
+  camShake: state.camShake,
+  crashTimer: state.crashTimer,
   wheelRot: state.wheelRot,
   pedalPhase: state.pedalPhase,
 };
@@ -85,6 +100,9 @@ export function capturePrevState(s = state, out = prevState) {
   out.tuck = s.tuck;
   out.forkComp = s.forkComp;
   out.brake = s.brake;
+  out.landingDip = s.landingDip;
+  out.camShake = s.camShake;
+  out.crashTimer = s.crashTimer;
   out.wheelRot = s.wheelRot;
   out.pedalPhase = s.pedalPhase;
   return out;
@@ -104,6 +122,9 @@ export function interpolatePose(prev, curr, alpha, out) {
   out.tuck = lerp(prev.tuck, curr.tuck, t);
   out.forkComp = lerp(prev.forkComp, curr.forkComp, t);
   out.brake = lerp(prev.brake, curr.brake, t);
+  out.landingDip = lerp(prev.landingDip, curr.landingDip, t);
+  out.camShake = lerp(prev.camShake, curr.camShake, t);
+  out.crashTimer = lerp(prev.crashTimer, curr.crashTimer, t);
   const dWheel = ((curr.wheelRot - prev.wheelRot + Math.PI) % TAU + TAU) % TAU - Math.PI;
   out.wheelRot = prev.wheelRot + dWheel * t;
   out.pedalPhase = lerp(prev.pedalPhase, curr.pedalPhase, t);

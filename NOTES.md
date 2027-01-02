@@ -30,6 +30,13 @@
 - Found that `propDensity < 1.0` (`Low`/`Med`) and `LOD 1` hid `pine`, `broadleaf`, and `rock` meshes while still emitting their `colliders`.
 - Fixed in `src/world/chunkData.js` so only non-colliding decorative `tuft` props are thinned by quality/LOD; all collidable props, gameplay objects (`gates`, `ramps`, `windmills`), and `colliders` are identical across every preset and LOD (verified by `tests/perf.test.js`).
 
+## Step 4: Riding Feel, Physics & Controls (2027-01-02)
+
+- All tuning constants centralized in `src/game/tuning.js` with live `F4` debug slider panel (`src/ui/tuningPanel.js`).
+- Pure mechanics helpers extracted to `src/game/mechanics.js` and covered by `tests/riding.test.js` (**23/23** tests passing across the suite).
+- Caught and fixed one bug via unit test: on a sustained 12% climb, flat-ground `pedalRecover` offset `climbDrain`, keeping stamina around `0.065`; climbing now suppresses flat-ground recovery so empty-stamina exhaustion actually triggers cleanly (slowing power to `0.52×` without stopping the rider).
+- **For later steps:** Real AI/peloton drafting (currently drafting recovery triggers on aero tuck/coasting at speed above `9 m/s`); skybox cube seam directly overhead spotted in Step 2; true touch joystick steering if desired after mobile testing.
+
 ## Step 1: Baseline Performance (2026-12-30) — UNRELIABLE
 
 > **WARNING: Unreliable baseline.** During this automated 60-second run, the rider left the road and became stuck in Shallow Water against a bank (~0.2 km/h for part of the run), so chunk streaming churn was much lower than real riding. **Must be re-measured while riding fast on a paved road before Step 3.**

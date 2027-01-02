@@ -68,7 +68,7 @@ export class AudioEngine {
     if (this.windGain) this.windGain.gain.setTargetAtTime(0.0, t, 0.05);
     if (this.tireGain) this.tireGain.gain.setTargetAtTime(0.0, t, 0.05);
   }
-  update(dt, speed, surf, grounded, pedaling, tucking, nightAmt) {
+  update(dt, speed, surf, grounded, pedaling, tucking, nightAmt, skid = 0) {
     if (!this.ctx || !this.enabled || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     const absSpd = Math.abs(speed);
@@ -79,7 +79,7 @@ export class AudioEngine {
     this.windGain.gain.setTargetAtTime(wVol, t, 0.08);
     this.windFilter.frequency.setTargetAtTime(wFreq, t, 0.08);
 
-    // Tire roll texture by surface
+    // Tire roll texture by surface + brake skid hiss on loose surfaces
     if (grounded && absSpd > 0.35) {
       let mult = 0.14, freq = 340;
       if (surf === SURF.GRAVEL) { mult = 0.34; freq = 950; }
@@ -87,9 +87,12 @@ export class AudioEngine {
       else if (surf === SURF.WATER) { mult = 0.42; freq = 1350; }
       else if (surf === SURF.BRIDGE) { mult = 0.28; freq = 520; }
       else if (surf === SURF.SAND) { mult = 0.26; freq = 420; }
-      const tv = clamp((absSpd / 14) * mult, 0, 0.38);
+      else if (surf === SURF.SNOW) { mult = 0.24; freq = 760; }
+      else if (surf === SURF.ROCK) { mult = 0.30; freq = 680; }
+      const skidBoost = skid > 0.05 ? skid * 0.18 : 0;
+      const tv = clamp((absSpd / 14) * mult + skidBoost, 0, 0.45);
       this.tireGain.gain.setTargetAtTime(tv, t, 0.05);
-      this.tireFilter.frequency.setTargetAtTime(freq + absSpd * 25, t, 0.05);
+      this.tireFilter.frequency.setTargetAtTime(freq + absSpd * 25 + skid * 900, t, 0.05);
     } else {
       this.tireGain.gain.setTargetAtTime(0, t, 0.06);
     }
